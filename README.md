@@ -255,6 +255,4 @@ python test_app.py
 
 ---
 
-## 📜 License
 
-This project is licensed under the **MIT License** (OSI Approved) - see the [LICENSE](LICENSE) file for details.
