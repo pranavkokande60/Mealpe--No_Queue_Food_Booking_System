@@ -1,21 +1,23 @@
-# MealPe AI/ML Reproducible Evaluation Report
+# MealPe 2.0 AI/ML Reproducible Experimental Validation Report
 
-- **Generated At:** `2026-12-08T11:05:34`
+- **Generated At:** `2026-12-08T11:34:13`
 - **Active DB Backend:** `postgres`
+- **Data Completeness Score:** `29.8%` (`distinct_order_days=10`, `prep_duration_rows=0`, `crowd_audits=0`)
 
 ## Baseline vs. Improved Model Summary
 
-| Model | Baseline | Improved | Evaluation Metrics |
+| Model | Baseline | Improved | Evaluation Protocol & Source |
 |---|---|---|---|
-| **Demand Forecasting** | Baseline RandomForestRegressor (5 static features) (R²=0.9422, MAE=0.3876, RMSE=0.5995) | RandomForestRegressor (R²=0.9377, MAE=0.3995, RMSE=0.6225, MAPE=10.29%) | Chronological 80/20 holdout + TimeSeriesSplit; source: `hybrid_real_plus_bootstrap` |
-| **Crowd Prediction** | Baseline RandomForestClassifier (6 features) (Acc=0.8909, F1=0.8823) | GradientBoostingClassifier (Acc=0.9773, P=0.9771, R=0.9773, F1=0.9765) | 5-fold StratifiedKFold; source: `real_db_observed_timestamps` |
-| **Recommendation** | Popularity Baseline (P@5=0.1143, R@5=0.2619, NDCG@5=0.1764) | Hybrid TF-IDF + SVD Collaborative Filtering (P@5=0.2, R@5=0.5714, NDCG@5=0.5023) | Leave-last-order-out (7 users) |
-| **Sentiment Analysis** | Legacy Keyword & Word-Set Matching Baseline (Acc=0.725, F1=0.7314, Aspect F1=0.8999) | Sentiment: TF-IDF (Word+Char) + LogisticRegression | Aspect: TF-IDF (Word+Char) + LogisticRegression (Acc=0.8833, F1=0.8834, Aspect F1=0.8916) | 5-fold CV on 120 labelled reviews |
-| **Prep-Time Estimation** | Legacy Queue Heuristic (MAE=2.96 min) | GradientBoostingRegressor (MAE=1.228 min, R²=0.9379) | source: `hybrid_observed_plus_queue_calibration` |
-| **Food Rescue Optimization** | Unverified auto-listing (45m fixed) | Staff-safety-gated + Predictive Timing | Offers=22, Resold=16, Conv=68.2%, Saved=5.6 kg |
+| **Demand Forecasting** | Baseline RandomForestRegressor (5 static features) (R²=0.6882, MAE=1.8772, RMSE=2.753, MAPE=16.46%) | HistGradientBoostingRegressor (R²=0.5986, MAE=2.017, RMSE=3.1236, MAPE=19.42%) | 3-fold Walk-Forward Expanding; source: `hybrid_real_plus_bootstrap` |
+| **Crowd Prediction** | Baseline RandomForestClassifier (6 features) (Acc=0.8485, F1=0.8068, Brier=0.2668) | GradientBoostingClassifier (Acc=0.9394, P=0.9282, R=0.9394, F1=0.9192, Brier=0.091) | Chronological Day-Grouped Holdout; source: `real_db_proxy_plus_observations` |
+| **Recommendation** | Popularity Baseline (P@5=0.1143, R@5=0.2619, NDCG@5=0.1764, Cov=0.2, Div=0.957) | Debiased Hybrid TF-IDF + SVD CF + MMR (P@5=0.2, R@5=0.5714, NDCG@5=0.4618, Cov=0.68, Div=0.9695) | Leave-last-order-out (7 users) |
+| **Sentiment Analysis** | Legacy Keyword & Word-Set Matching Baseline (Acc=0.75, F1=0.7476, Aspect F1=0.8544) | Sentiment: TF-IDF + Lexicon + LogisticRegression | Aspect: TF-IDF + Lexicon + Calibrated LinearSVC (Acc=0.8571, F1=0.8556, Aspect F1=0.9289) | 80/20 Stratified Untouched Holdout (28/138 reviews) |
+| **Kitchen Prep Time** | Legacy Queue Heuristic (MAE=2.96m, RMSE=3.515m) | GradientBoostingRegressor (MAE=1.22m, RMSE=1.52m, R²=0.9382) | source: `hybrid_observed_plus_queue_calibration` |
+| **Food Rescue** | Unverified auto-listing (45m fixed) | Staff-safety-gated + Strategy Experiments | Offers=23, Resold=17, Conv=69.6%, Exp=30.4%, Saved=5.95 kg |
+| **System Performance** | Baseline uncached endpoints | TTL Cache + WAL + Bulk Notifs | p50=115.26ms, p95=174.73ms (8 workers, err=0.0%) |
 
 ## Dataset Provenance & Limitations
-- **Demand Forecasting:** Active DB has 10 order days (<14); sparse gaps bootstrapped transparently (`real_days=10`, `total_panel_rows=1500`).
-- **Crowd Prediction:** Evaluated strictly on real observed order/booking slot rows (`observed_orders=67`).
-- **Sentiment Analysis:** Evaluated on `ai/datasets/sentiment_eval_benchmark.json` (120 labelled reviews).
-- **Prep-Time Prediction:** Observed completed orders with timestamps = `0` (new completed kitchen orders automatically enrich future retraining).
+- **Demand Forecasting:** Active DB has 10 order days (<14); bootstrap gap-fill clearly isolated from real observed metrics.
+- **Crowd Prediction:** Chronological day-grouped validation; 0 independent headcount observations + transactional timestamps.
+- **Sentiment Analysis:** Transformers disabled/unneeded for N=138 (<500 samples threshold); hybrid word+char TF-IDF+Lexicon LogisticRegression avoids overfitting & executes in <2ms. Test errors=5.
+- **Prep-Time Prediction:** Observed completed orders with `actual_prep_minutes` = `0`.

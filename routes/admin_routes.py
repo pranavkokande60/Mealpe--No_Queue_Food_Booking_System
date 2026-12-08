@@ -2,7 +2,7 @@ import os
 import datetime
 import csv
 import io
-from flask import Blueprint, render_template, request, redirect, url_for, flash, session, jsonify, send_file, Response
+from flask import Blueprint, render_template, request, redirect, url_for, flash, session, jsonify, send_file, Response, current_app
 from database.db import query_db, execute_db
 from routes.auth_routes import login_required, role_required
 from ai.demand_prediction import demand_predictor
@@ -13,6 +13,8 @@ from ai.prep_time_prediction import prep_time_predictor
 from ai.rescue_optimizer import rescue_optimizer
 from ai.recommendation import recommendation_engine
 from ai.model_registry import model_registry
+from ai.mlops_monitor import mlops_monitor
+from ai.decision_support import decision_support
 from services.inventory_service import inventory_service
 from services.seat_service import seat_service
 from services.pdf_service import pdf_service
@@ -148,9 +150,16 @@ def ai_control_center():
     pending_safety = rescue_service.get_pending_safety_offers()
     proactive_rescue = rescue_optimizer.get_proactive_surplus_recommendations()
 
-    # 6. Customer Sentiment Summary + Registered Model Monitoring
+    # 6. Customer Sentiment Summary + MLOps Monitoring & Decision Support
     sentiment_summary = feedback_analyzer.get_feedback_analytics()
     model_registry_data = model_registry.list_all_models()
+    model_histories = {k: model_registry.get_model_history(k) for k in model_registry_data}
+    data_quality = mlops_monitor.get_data_quality_indicators()
+    drift_report = mlops_monitor.detect_data_and_prediction_drift()
+    retrain_status = mlops_monitor.get_retrain_status()
+    crowd_observations = crowd_predictor.get_recent_crowd_observations(limit=8)
+    ai_decisions = decision_support.generate_and_sync_recommendations(target_date)
+    decision_stats = decision_support.get_decision_stats()
     categories = query_db("SELECT * FROM food_categories ORDER BY display_order ASC") or []
 
     top_demanded_item = demand_predictions[0] if demand_predictions else None
@@ -174,6 +183,14 @@ def ai_control_center():
         proactive_rescue=proactive_rescue,
         sentiment_summary=sentiment_summary,
         model_registry_data=model_registry_data,
+        model_histories=model_histories,
+        data_quality=data_quality,
+        drift_report=drift_report,
+        retrain_status=retrain_status,
+        crowd_observations=crowd_observations,
+        ai_decisions=ai_decisions,
+        decision_stats=decision_stats,
+        time_slots=crowd_predictor.TIME_SLOTS,
         top_demanded_item=top_demanded_item
     )
 
@@ -181,15 +198,61 @@ def ai_control_center():
 @admin_bp.route('/retrain-models', methods=['POST'])
 @role_required(['admin'])
 def retrain_models():
-    """Runs incremental model retraining & evaluation across all AI engines."""
+    """Launches non-blocking background AI model retraining job."""
     try:
-        demand_predictor.train_model()
-        crowd_predictor.train_model()
-        feedback_analyzer.train_and_evaluate()
-        prep_time_predictor.train_model()
-        flash("All AI models retrained & benchmarked against latest database records!", "success")
+        status = mlops_monitor.trigger_async_retrain(current_app._get_current_object())
+        flash(f"Background model retraining started (status: {status['state']}). Refresh momentarily for updated metrics.", "info")
     except Exception as e:
         flash(f"Model retraining encountered an error: {e}", "danger")
+    return redirect(url_for('admin.ai_control_center'))
+
+
+@admin_bp.route('/rollback-model/<string:model_key>', methods=['POST'])
+@role_required(['admin'])
+def rollback_model(model_key):
+    """Rolls back a model to its previous immutable archived snapshot."""
+    try:
+        restored = model_registry.rollback_model(model_key)
+        flash(f"Rolled back '{model_key}' to snapshot {restored.get('snapshot_id')}.", "success")
+    except Exception as e:
+        flash(str(e), "warning")
+    return redirect(url_for('admin.ai_control_center'))
+
+
+@admin_bp.route('/decision/<int:decision_id>/review', methods=['POST'])
+@role_required(['admin', 'staff'])
+def review_ai_decision(decision_id):
+    """Authorized admin/staff Approve or Reject action on unified AI Decision Support items."""
+    action = request.form.get('action', 'approve')
+    review_notes = request.form.get('review_notes', '').strip()
+    outcome_notes = request.form.get('outcome_notes', '').strip()
+    try:
+        res = decision_support.review_decision(
+            decision_id=decision_id,
+            reviewer_user_id=session['user_id'],
+            action=action,
+            review_notes=review_notes if review_notes else None,
+            outcome_notes=outcome_notes if outcome_notes else None,
+        )
+        flash(f"AI Recommendation #{decision_id} marked {res['status']} by {res['reviewed_by']}.", "success")
+    except Exception as e:
+        flash(str(e), "danger")
+    return redirect(url_for('admin.ai_control_center'))
+
+
+@admin_bp.route('/crowd-observation', methods=['POST'])
+@role_required(['admin', 'staff'])
+def log_crowd_observation():
+    """Records an independent real-world physical headcount & queue observation."""
+    time_slot = request.form.get('time_slot', '12:30 - 01:00')
+    headcount = request.form.get('observed_headcount', type=int, default=20)
+    queue_len = request.form.get('observed_queue_length', type=int, default=4)
+    notes = request.form.get('notes', '').strip()
+    try:
+        res = crowd_predictor.record_crowd_observation(time_slot, headcount, queue_len, observer_id=session['user_id'], notes=notes)
+        flash(f"Recorded independent crowd observation ({res['observed_level']}) for {time_slot}.", "success")
+    except Exception as e:
+        flash(str(e), "danger")
     return redirect(url_for('admin.ai_control_center'))
 
 @admin_bp.route('/menu', methods=['GET', 'POST'])

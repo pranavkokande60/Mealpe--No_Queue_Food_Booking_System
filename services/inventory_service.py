@@ -1,36 +1,44 @@
+import math
 import datetime
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Tuple
 from database.db import query_db, execute_db
 from ai.demand_prediction import demand_predictor
 
 
 class InventoryService:
     """
-    Predictive Smart Inventory Management:
-    - Links food items to raw material Bill-of-Materials (food_ingredient_map)
-    - Computes demand-driven raw material daily usage forecasts & spoilage risk
-    - Calculates lead-time-aware dynamic reorder points & purchase quantities
-    - Logs ingredient consumption and wastage transactions
+    MealPe 2.0 Predictive BOM & Statistical Inventory Optimization:
+    - Projects ingredient daily consumption & variance via demand forecasts x food_ingredient_map
+    - Computes statistical safety stock: z * sigma_daily * sqrt(lead_days) (z = 1.65 for 95% service level)
+    - Computes dynamic reorder points, stockout risk windows & waste-aware purchase caps
     """
 
-    def _get_demand_driven_usage_map(self) -> Dict[int, float]:
-        """Projects tomorrow's daily raw material consumption via demand forecast x BOM."""
+    SERVICE_LEVEL_Z = 1.65  # 95% target in-stock service level
+
+    def _get_demand_driven_usage_and_variance(self) -> Tuple[Dict[int, float], Dict[int, float]]:
         bom_rows = query_db("SELECT food_id, inventory_id, quantity_per_unit FROM food_ingredient_map") or []
         if not bom_rows:
-            return {}
+            return {}, {}
         preds = demand_predictor.predict_daily_demand(datetime.date.today() + datetime.timedelta(days=1))
         pred_map = {int(p["food_id"]): float(p["predicted_demand"]) for p in preds}
+        std_map = {
+            int(p["food_id"]): max(1.0, (float(p.get("pred_high", p["predicted_demand"] + 2)) - float(p.get("pred_low", p["predicted_demand"]))) / 2.56)
+            for p in preds
+        }
 
         usage_by_inv: Dict[int, float] = {}
+        var_by_inv: Dict[int, float] = {}
         for row in bom_rows:
             fid = int(row["food_id"])
             iid = int(row["inventory_id"])
             qty_per = float(row["quantity_per_unit"] or 0.0)
             usage_by_inv[iid] = usage_by_inv.get(iid, 0.0) + pred_map.get(fid, 10.0) * qty_per
-        return usage_by_inv
+            var_by_inv[iid] = var_by_inv.get(iid, 0.0) + ((std_map.get(fid, 2.0) * qty_per) ** 2)
+
+        sigma_by_inv = {iid: round(math.sqrt(v), 3) for iid, v in var_by_inv.items()}
+        return usage_by_inv, sigma_by_inv
 
     def _get_historical_tx_summary(self) -> Dict[int, Dict[str, float]]:
-        """Summarizes historical usage and waste logged per inventory SKU."""
         rows = query_db("""
             SELECT inventory_id,
                    COALESCE(SUM(CASE WHEN transaction_type = 'USAGE' THEN quantity ELSE 0 END), 0) as total_used,
@@ -49,12 +57,8 @@ class InventoryService:
         }
 
     def get_all_inventory_with_ai_insights(self) -> Dict[str, Any]:
-        """
-        Retrieves all inventory SKUs enriched with demand-driven usage forecasts,
-        days of supply, supplier lead-time reorder suggestions, and spoilage exposure.
-        """
         items = query_db("SELECT * FROM inventory ORDER BY current_stock ASC") or []
-        usage_map = self._get_demand_driven_usage_map()
+        usage_map, sigma_map = self._get_demand_driven_usage_and_variance()
         tx_summary = self._get_historical_tx_summary()
 
         low_stock_count = 0
@@ -76,15 +80,17 @@ class InventoryService:
             total_inventory_value += stock * cost
 
             forecast_daily_use = round(usage_map.get(iid, max(min_thresh * 0.35, 1.5)), 2)
+            sigma_daily = max(0.3, sigma_map.get(iid, forecast_daily_use * 0.22))
+            safety_stock = round(self.SERVICE_LEVEL_Z * sigma_daily * math.sqrt(max(1, lead_days)), 2)
+
             days_of_supply = round(stock / forecast_daily_use, 1) if forecast_daily_use > 0 else 99.0
-            # Reorder point covers supplier lead time + 1.5 day safety stock, capped by static min_threshold
-            dynamic_reorder_point = round(max(min_thresh, forecast_daily_use * (lead_days + 1.5)), 1)
-            # Target order covers 4 days of demand or up to max_capacity, bounded by shelf-life!
-            safe_days_cover = min(4.0, max(1.5, expiry_days * 0.7))
-            target_level = min(max_cap * 0.85, forecast_daily_use * (safe_days_cover + lead_days))
+            dynamic_reorder_point = round(max(min_thresh, (forecast_daily_use * lead_days) + safety_stock), 1)
+
+            # Waste-aware procurement cap: never purchase more than (expiry_days * 0.8) days of cover
+            safe_days_cover = min(4.0, max(1.2, expiry_days * 0.72))
+            target_level = min(max_cap * 0.85, (forecast_daily_use * (safe_days_cover + lead_days)) + safety_stock)
             recommended_order_qty = round(max(0.0, target_level - stock), 1)
 
-            # Projected spoilage = stock that won't be consumed before expiry_days
             projected_consume_before_expiry = forecast_daily_use * expiry_days
             spoilage_risk_qty = round(max(0.0, stock - projected_consume_before_expiry), 2)
 
@@ -101,7 +107,7 @@ class InventoryService:
                     "recommended_qty": needed,
                     "unit": it["unit"],
                     "reorder_by": str(today),
-                    "text": f"Urgent: {it['item_name']} is OUT OF STOCK. Order {needed} {it['unit']} today (lead time: {lead_days}d).",
+                    "text": f"Urgent: {it['item_name']} is OUT OF STOCK. Order {needed} {it['unit']} today (lead: {lead_days}d, safety stock: {safety_stock}).",
                 })
             elif stock <= dynamic_reorder_point:
                 status = "LOW_STOCK"
@@ -119,8 +125,8 @@ class InventoryService:
                     "unit": it["unit"],
                     "reorder_by": str(reorder_by_dt),
                     "text": (
-                        f"Predictive Reorder: {it['item_name']} has {days_of_supply}d supply left "
-                        f"({forecast_daily_use} {it['unit']}/day forecasted). Purchase {needed} {it['unit']} by {reorder_by_dt.strftime('%d %b')}."
+                        f"Stockout Alert: {it['item_name']} has {days_of_supply}d supply ({forecast_daily_use}/d + safety {safety_stock}). "
+                        f"Order {needed} {it['unit']} by {reorder_by_dt.strftime('%d %b')}."
                     ),
                 })
             elif spoilage_risk_qty > 0 and expiry_days <= 4:
@@ -137,8 +143,8 @@ class InventoryService:
                     "unit": it["unit"],
                     "reorder_by": "Hold",
                     "text": (
-                        f"Wastage Warning: ~{spoilage_risk_qty} {it['unit']} of {it['item_name']} may expire in {expiry_days}d "
-                        f"at current usage ({forecast_daily_use}/day). Feature dishes using it as Chef Special."
+                        f"Waste-Aware Hold: ~{spoilage_risk_qty} {it['unit']} of {it['item_name']} exceeds {expiry_days}d demand. "
+                        f"Pause restock & feature dishes in specials."
                     ),
                 })
             elif stock >= (max_cap * 0.9):
@@ -156,6 +162,7 @@ class InventoryService:
             it["computed_status"] = status
             it["badge_class"] = badge
             it["forecast_daily_usage"] = forecast_daily_use
+            it["safety_stock"] = safety_stock
             it["days_of_supply"] = days_of_supply
             it["dynamic_reorder_point"] = dynamic_reorder_point
             it["recommended_reorder_qty"] = recommended_order_qty
@@ -177,20 +184,13 @@ class InventoryService:
         }
 
     def consume_for_order(self, cart_items: List[Dict[str, Any]], order_number: str = "") -> int:
-        """
-        Deducts proportional raw ingredients via food_ingredient_map when an order is placed.
-        Runs inside caller's active db_transaction when invoked from order_service.
-        """
         if not cart_items:
             return 0
         agg_deduct: Dict[int, float] = {}
         for it in cart_items:
             fid = int(it["id"])
             qty = float(it.get("quantity", 1))
-            boms = query_db(
-                "SELECT inventory_id, quantity_per_unit FROM food_ingredient_map WHERE food_id = %s",
-                (fid,),
-            ) or []
+            boms = query_db("SELECT inventory_id, quantity_per_unit FROM food_ingredient_map WHERE food_id = %s", (fid,)) or []
             for b in boms:
                 iid = int(b["inventory_id"])
                 agg_deduct[iid] = agg_deduct.get(iid, 0.0) + qty * float(b["quantity_per_unit"])
@@ -211,18 +211,12 @@ class InventoryService:
         return len(agg_deduct)
 
     def restock_item(self, item_id: int, quantity: float, cost_per_unit: float = None, notes: str = None) -> bool:
-        """Adds stock and creates a transaction record"""
         item = query_db("SELECT * FROM inventory WHERE id = %s", (item_id,), one=True)
         if not item:
             return False
 
         new_stock = float(item["current_stock"]) + quantity
-        execute_db("""
-            UPDATE inventory
-            SET current_stock = %s, updated_at = NOW()
-            WHERE id = %s
-        """, (new_stock, item_id))
-
+        execute_db("UPDATE inventory SET current_stock = %s, updated_at = NOW() WHERE id = %s", (new_stock, item_id))
         execute_db("""
             INSERT INTO inventory_transactions (inventory_id, transaction_type, quantity, notes, created_at)
             VALUES (%s, 'PURCHASE', %s, %s, NOW())
@@ -230,18 +224,12 @@ class InventoryService:
         return True
 
     def log_usage_or_waste(self, item_id: int, tx_type: str, quantity: float, notes: str = None) -> bool:
-        """Deducts stock for usage or waste tracking"""
         item = query_db("SELECT * FROM inventory WHERE id = %s", (item_id,), one=True)
         if not item:
             return False
 
         new_stock = max(0.0, float(item["current_stock"]) - quantity)
-        execute_db("""
-            UPDATE inventory
-            SET current_stock = %s, updated_at = NOW()
-            WHERE id = %s
-        """, (new_stock, item_id))
-
+        execute_db("UPDATE inventory SET current_stock = %s, updated_at = NOW() WHERE id = %s", (new_stock, item_id))
         execute_db("""
             INSERT INTO inventory_transactions (inventory_id, transaction_type, quantity, notes, created_at)
             VALUES (%s, %s, %s, %s, NOW())
@@ -249,5 +237,4 @@ class InventoryService:
         return True
 
 
-# Singleton instance
 inventory_service = InventoryService()

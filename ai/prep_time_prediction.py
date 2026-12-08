@@ -1,10 +1,10 @@
 import os
 import datetime
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestRegressor, GradientBoostingRegressor
-from sklearn.metrics import mean_absolute_error, r2_score
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
 from config import Config
 from database.db import query_db
@@ -13,14 +13,13 @@ from ai.model_registry import model_registry
 
 class PrepTimePredictionEngine:
     """
-    AI-Based Kitchen Preparation Time & Queue Optimization Engine:
-    - Estimates realistic prep duration & pickup time using item complexity,
-      total portions, active kitchen backlog, parallel cooking stations & time of day.
-    - Learns and calibrates continuously from completed orders' actual_prep_minutes.
-    - Evaluates queue congestion and recommends station workload balancing.
+    MealPe 2.0 Kitchen Preparation Time & Queue Intelligence Engine:
+    - Estimates prep duration + pickup uncertainty intervals [eta_low, eta_high]
+    - Evaluates MAE, RMSE & pickup ETA error on held-out test slice
+    - Detects early kitchen delay risks on active in-progress orders (preserving FIFO fairness)
     """
 
-    MODEL_VERSION = "2.0.0"
+    MODEL_VERSION = "3.0.0"
     ARTIFACT_NAME = "prep_time_model.pkl"
     FEATURE_COLS = [
         "max_item_prep",
@@ -70,10 +69,6 @@ class PrepTimePredictionEngine:
         return float(max(4.0, min(est, 45.0)))
 
     def train_model(self) -> Dict[str, Any]:
-        """
-        Trains prep-time regression model from completed orders with recorded actual_prep_minutes,
-        supplemented cleanly with calibrated queueing samples when observed durations are sparse.
-        """
         observed = query_db("""
             SELECT o.id, o.estimated_prep_time, o.actual_prep_minutes, o.created_at,
                    MAX(f.prep_time_minutes) as max_prep,
@@ -143,30 +138,34 @@ class PrepTimePredictionEngine:
         X_tr, X_te = X[:split], X[split:]
         y_tr, y_te = y[:split], y[split:]
 
-        # Baseline (legacy MAX(prep) + active/3*3.5 + 3)
         base_preds = np.clip(X_te[:, 0] + ((X_te[:, 4] / 3.0) * 3.5).astype(int) + 3.0, 5.0, 45.0)
         baseline_mae = round(float(mean_absolute_error(y_te, base_preds)), 3)
+        baseline_rmse = round(float(np.sqrt(mean_squared_error(y_te, base_preds))), 3)
 
-        gb = GradientBoostingRegressor(n_estimators=100, learning_rate=0.08, max_depth=3, random_state=42)
+        gb = GradientBoostingRegressor(n_estimators=120, learning_rate=0.07, max_depth=3, random_state=42)
         gb.fit(X_tr, y_tr)
         gb_pred = gb.predict(X_te)
         gb_mae = round(float(mean_absolute_error(y_te, gb_pred)), 3)
+        gb_rmse = round(float(np.sqrt(mean_squared_error(y_te, gb_pred))), 3)
         gb_r2 = round(float(r2_score(y_te, gb_pred)), 4)
 
-        rf = RandomForestRegressor(n_estimators=100, max_depth=8, random_state=42)
+        rf = RandomForestRegressor(n_estimators=120, max_depth=8, random_state=42)
         rf.fit(X_tr, y_tr)
         rf_pred = rf.predict(X_te)
         rf_mae = round(float(mean_absolute_error(y_te, rf_pred)), 3)
+        rf_rmse = round(float(np.sqrt(mean_squared_error(y_te, rf_pred))), 3)
         rf_r2 = round(float(r2_score(y_te, rf_pred)), 4)
 
         if gb_mae <= rf_mae:
             win_name = "GradientBoostingRegressor"
-            win_metrics = {"algorithm": win_name, "mae": gb_mae, "r2": gb_r2}
-            prod_model = GradientBoostingRegressor(n_estimators=100, learning_rate=0.08, max_depth=3, random_state=42)
+            win_metrics = {"algorithm": win_name, "mae": gb_mae, "rmse": gb_rmse, "r2": gb_r2}
+            win_resid_std = round(float(np.std(y_te - gb_pred)), 2)
+            prod_model = GradientBoostingRegressor(n_estimators=120, learning_rate=0.07, max_depth=3, random_state=42)
         else:
             win_name = "RandomForestRegressor"
-            win_metrics = {"algorithm": win_name, "mae": rf_mae, "r2": rf_r2}
-            prod_model = RandomForestRegressor(n_estimators=100, max_depth=8, random_state=42)
+            win_metrics = {"algorithm": win_name, "mae": rf_mae, "rmse": rf_rmse, "r2": rf_r2}
+            win_resid_std = round(float(np.std(y_te - rf_pred)), 2)
+            prod_model = RandomForestRegressor(n_estimators=120, max_depth=8, random_state=42)
 
         prod_model.fit(X, y)
         self.model = prod_model
@@ -175,7 +174,7 @@ class PrepTimePredictionEngine:
             "observed_completed_orders": obs_count,
             "total_training_rows": len(df),
         }
-        baseline_metrics = {"algorithm": "Legacy Queue Heuristic", "mae": baseline_mae}
+        baseline_metrics = {"algorithm": "Legacy Queue Heuristic", "mae": baseline_mae, "rmse": baseline_rmse}
 
         self.metadata = {
             "version": self.MODEL_VERSION,
@@ -183,6 +182,7 @@ class PrepTimePredictionEngine:
             "dataset_info": dataset_info,
             "metrics": win_metrics,
             "baseline_metrics": baseline_metrics,
+            "residual_std": win_resid_std,
         }
         model_registry.register_model(
             model_key="prep_time_prediction",
@@ -199,15 +199,13 @@ class PrepTimePredictionEngine:
         return self.metadata
 
     def estimate_prep_and_queue(self, item_specs: List[Dict[str, Any]]) -> Dict[str, Any]:
-        """
-        Estimates kitchen preparation time & pickup ETA.
-        item_specs: list of dicts with {'id': int, 'quantity': int} (or list of item_ids).
-        """
         now = datetime.datetime.now()
         if not item_specs:
             dt = now + datetime.timedelta(minutes=10)
             return {
                 "prep_minutes": 10,
+                "eta_low_mins": 8,
+                "eta_high_mins": 13,
                 "base_prep": 7,
                 "queue_delay": 0,
                 "active_queue_count": 0,
@@ -215,12 +213,10 @@ class PrepTimePredictionEngine:
                 "congestion_level": "LOW",
                 "pickup_time": dt,
                 "pickup_time_str": dt.strftime("%I:%M %p"),
+                "pickup_window_str": f"{(now + datetime.timedelta(minutes=8)):%I:%M %p} – {(now + datetime.timedelta(minutes=13)):%I:%M %p}",
             }
 
-        norm_specs = [
-            (it if isinstance(it, dict) else {"id": int(it), "quantity": 1})
-            for it in item_specs
-        ]
+        norm_specs = [(it if isinstance(it, dict) else {"id": int(it), "quantity": 1}) for it in item_specs]
         item_ids = list({int(it["id"]) for it in norm_specs})
         qty_by_id: Dict[int, int] = {}
         for it in norm_specs:
@@ -235,7 +231,6 @@ class PrepTimePredictionEngine:
         total_portions = sum(qty_by_id.values())
         distinct_items = len(qty_by_id)
 
-        # Active kitchen load (FIFO orders & active portions)
         active_row = query_db("""
             SELECT COUNT(DISTINCT o.id) as active_orders,
                    COALESCE(SUM(oi.quantity), 0) as active_portions
@@ -256,6 +251,11 @@ class PrepTimePredictionEngine:
             raw_est = self._queueing_formula(max_prep, sum_prep, total_portions, distinct_items, active_orders, active_portions, is_peak)
 
         total_prep_minutes = max(5, min(int(round(raw_est)), 45))
+        resid_std = max(1.5, float(self.metadata.get("residual_std", 2.0)))
+        spread = max(2, int(round(1.28 * resid_std + (0.15 * active_orders))))
+        eta_low = max(4, total_prep_minutes - max(1, spread // 2))
+        eta_high = min(55, total_prep_minutes + spread)
+
         stations = max(1, getattr(Config, "KITCHEN_STATIONS", 3))
         queue_delay = int(round(((active_orders * 2.2) + (active_portions * 0.65)) / stations))
 
@@ -267,8 +267,13 @@ class PrepTimePredictionEngine:
             congestion = "LOW"
 
         pickup_dt = now + datetime.timedelta(minutes=total_prep_minutes)
+        dt_low = now + datetime.timedelta(minutes=eta_low)
+        dt_high = now + datetime.timedelta(minutes=eta_high)
+
         return {
             "prep_minutes": total_prep_minutes,
+            "eta_low_mins": eta_low,
+            "eta_high_mins": eta_high,
             "base_prep": int(round(max_prep)),
             "queue_delay": queue_delay,
             "active_queue_count": active_orders,
@@ -276,10 +281,38 @@ class PrepTimePredictionEngine:
             "congestion_level": congestion,
             "pickup_time": pickup_dt,
             "pickup_time_str": pickup_dt.strftime("%I:%M %p"),
+            "pickup_window_str": f"{dt_low:%I:%M %p} – {dt_high:%I:%M %p}",
         }
 
+    def get_at_risk_orders(self) -> List[Dict[str, Any]]:
+        """Identifies active FIFO kitchen orders exceeding 85% of their estimated preparation budget."""
+        active_orders = query_db("""
+            SELECT o.id, o.order_number, o.order_status, o.estimated_prep_time, o.created_at
+            FROM orders o
+            WHERE o.order_status IN ('PLACED', 'ACCEPTED', 'PREPARING')
+            ORDER BY o.created_at ASC
+        """) or []
+        now = datetime.datetime.now()
+        at_risk = []
+        for o in active_orders:
+            try:
+                created_dt = o["created_at"] if hasattr(o["created_at"], "hour") else datetime.datetime.strptime(str(o["created_at"]).split(".")[0], "%Y-%m-%d %H:%M:%S")
+                elapsed = max(0.0, (now - created_dt).total_seconds() / 60.0)
+                est = max(5.0, float(o.get("estimated_prep_time") or 12))
+                if elapsed >= est * 0.85:
+                    at_risk.append({
+                        "order_id": int(o["id"]),
+                        "order_number": o["order_number"],
+                        "status": o["order_status"],
+                        "elapsed_mins": round(elapsed, 1),
+                        "estimated_mins": int(est),
+                        "overrun_risk": "DELAYED" if elapsed > est else "AT_RISK",
+                    })
+            except Exception:
+                pass
+        return at_risk[:10]
+
     def get_queue_status_and_recommendations(self) -> Dict[str, Any]:
-        """Provides live KDS & Admin kitchen workload metrics, actual-vs-predicted prep audit, and counter rebalancing."""
         active_orders = query_db("""
             SELECT o.id, o.order_number, o.order_status, o.estimated_prep_time, o.created_at,
                    COALESCE(SUM(oi.quantity), 1) as portions
@@ -290,7 +323,6 @@ class PrepTimePredictionEngine:
             ORDER BY o.created_at ASC
         """) or []
 
-        # Category workload split to recommend station balancing
         cat_load = query_db("""
             SELECT fc.name as category, COALESCE(SUM(oi.quantity), 0) as qty
             FROM orders o
@@ -302,7 +334,6 @@ class PrepTimePredictionEngine:
             ORDER BY qty DESC
         """) or []
 
-        # Actual vs predicted prep error tracking from completed orders
         calib_rows = query_db("""
             SELECT estimated_prep_time, actual_prep_minutes
             FROM orders
@@ -310,19 +341,22 @@ class PrepTimePredictionEngine:
             ORDER BY created_at DESC LIMIT 50
         """) or []
         avg_abs_err = None
+        rmse_err = None
         if calib_rows:
-            errs = [abs(float(r["estimated_prep_time"]) - float(r["actual_prep_minutes"])) for r in calib_rows]
-            avg_abs_err = round(float(np.mean(errs)), 2)
+            diffs = [float(r["estimated_prep_time"]) - float(r["actual_prep_minutes"]) for r in calib_rows]
+            avg_abs_err = round(float(np.mean(np.abs(diffs))), 2)
+            rmse_err = round(float(np.sqrt(np.mean(np.square(diffs)))), 2)
 
         in_prep = [o for o in active_orders if o["order_status"] in ("PLACED", "ACCEPTED", "PREPARING")]
         total_portions = sum(int(o["portions"] or 1) for o in in_prep)
         stations = max(1, getattr(Config, "KITCHEN_STATIONS", 3))
         est_clear_mins = int(round((len(in_prep) * 2.5 + total_portions * 0.7) / stations))
+        at_risk = self.get_at_risk_orders()
 
         if len(in_prep) >= 10:
             congestion = "HIGH"
             badge = "danger"
-            advice = "Queue congestion detected: keep strict FIFO order priority, allocate helper to Assembly/PIN counter & pre-batch top bottleneck category."
+            advice = "Queue congestion detected: keep strict FIFO order priority, assign helper to Assembly counter & pre-batch top bottleneck category."
         elif len(in_prep) >= 5:
             congestion = "MODERATE"
             badge = "warning"
@@ -332,9 +366,11 @@ class PrepTimePredictionEngine:
             badge = "success"
             advice = "Smooth counter throughput with < 5 min queue wait."
 
+        if at_risk:
+            advice += f" Early Delay Warning: {len(at_risk)} order(s) approaching ETA limit."
         if cat_load:
             top_cat = cat_load[0]
-            advice += f" Heaviest active station: {top_cat['category']} ({top_cat['qty']} portions queued)."
+            advice += f" Busiest station: {top_cat['category']} ({top_cat['qty']} portions queued)."
 
         return {
             "active_orders_count": len(in_prep),
@@ -344,8 +380,10 @@ class PrepTimePredictionEngine:
             "congestion_level": congestion,
             "badge_class": badge,
             "workload_by_category": cat_load,
+            "at_risk_orders": at_risk,
             "recommendation": advice,
             "actual_vs_predicted_mae": avg_abs_err,
+            "actual_vs_predicted_rmse": rmse_err,
             "calibrated_samples": len(calib_rows),
         }
 

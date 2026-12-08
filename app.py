@@ -6,8 +6,12 @@ BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
+import time
+import secrets
+import threading
 import datetime
-from flask import Flask, render_template, session, redirect, url_for
+from collections import deque
+from flask import Flask, render_template, session, redirect, url_for, request, jsonify, abort
 from config import Config
 from database.db import init_app, query_db
 from routes.auth_routes import auth_bp
@@ -17,6 +21,29 @@ from routes.staff_routes import staff_bp
 from routes.api_routes import api_bp
 from ai.recommendation import recommendation_engine
 from ai.crowd_prediction import crowd_predictor
+
+_RATE_LOCK = threading.Lock()
+_RATE_BUCKETS = {}
+
+
+def _check_rate_limit(bucket_key: str, max_hits: int, window_sec: int) -> bool:
+    now = time.monotonic()
+    with _RATE_LOCK:
+        dq = _RATE_BUCKETS.setdefault(bucket_key, deque())
+        while dq and dq[0] < now - window_sec:
+            dq.popleft()
+        if len(dq) >= max_hits:
+            return False
+        dq.append(now)
+        return True
+
+
+def _get_or_create_csrf_token() -> str:
+    tok = session.get('_csrf_token')
+    if not tok:
+        tok = secrets.token_urlsafe(24)
+        session['_csrf_token'] = tok
+    return tok
 
 def create_app():
     app = Flask(__name__)
@@ -32,6 +59,37 @@ def create_app():
     app.register_blueprint(staff_bp)
     app.register_blueprint(api_bp)
 
+    # Security Middleware: Sliding-Window Rate Limiting & Session CSRF Guard
+    @app.before_request
+    def enforce_security_guards():
+        if app.config.get('TESTING'):
+            return None
+
+        # 1. Rate limiting on auth and API endpoints
+        ip = request.remote_addr or 'local'
+        win = getattr(Config, 'RATE_LIMIT_WINDOW_SECONDS', 60)
+        if request.path.startswith('/auth/'):
+            if not _check_rate_limit(f"auth:{ip}", getattr(Config, 'RATE_LIMIT_AUTH_MAX', 20), win):
+                return jsonify({"error": "Too many authentication requests. Please retry shortly."}), 429
+        elif request.path.startswith('/api/'):
+            if not _check_rate_limit(f"api:{ip}", getattr(Config, 'RATE_LIMIT_API_MAX', 120), win):
+                return jsonify({"error": "API rate limit exceeded. Please slow down."}), 429
+
+        # 2. CSRF protection on authenticated browser POST requests
+        if request.method == 'POST' and getattr(Config, 'CSRF_ENABLED', True):
+            sess_tok = session.get('_csrf_token')
+            if sess_tok:
+                req_tok = (
+                    request.form.get('csrf_token')
+                    or request.headers.get('X-CSRFToken')
+                    or ((request.get_json(silent=True) or {}).get('csrf_token') if request.is_json else None)
+                )
+                if not req_tok or not secrets.compare_digest(str(sess_tok), str(req_tok)):
+                    if request.path.startswith('/api/') or request.is_json:
+                        return jsonify({"success": False, "error": "Invalid or missing CSRF token"}), 403
+                    abort(403)
+        return None
+
     # Context Processors & Global Filters
     @app.context_processor
     def inject_global_context():
@@ -46,6 +104,7 @@ def create_app():
 
         return {
             'now': now,
+            'csrf_token': _get_or_create_csrf_token,
             'unread_notifications_count': unread_notifs,
             'current_user': {
                 'id': session.get('user_id'),

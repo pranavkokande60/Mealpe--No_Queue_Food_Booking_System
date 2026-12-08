@@ -350,7 +350,7 @@
     </div>
 
     {% if waste_analysis.alerts %}
-      <div class="row g-2">
+      <div class="row g-2 mb-3">
         {% for alert in waste_analysis.alerts[:4] %}
           <div class="col-md-6">
             <div class="p-2 border rounded-3 bg-light small">
@@ -361,36 +361,162 @@
         {% endfor %}
       </div>
     {% endif %}
+
+    {% if rescue_kpis.strategy_experiments %}
+      <div class="table-responsive mt-2">
+        <div class="small fw-bold mb-1">Controlled Food Rescue Strategy Experiments</div>
+        <table class="table table-sm table-bordered align-middle small mb-0">
+          <thead class="table-light">
+            <tr><th>Strategy Variant</th><th>Offers</th><th>Claimed</th><th>Expired</th><th>Conversion %</th><th>Expiry %</th><th>Saved (kg)</th></tr>
+          </thead>
+          <tbody>
+            {% for se in rescue_kpis.strategy_experiments %}
+              <tr>
+                <td class="fw-bold">{{ se.strategy }}</td>
+                <td>{{ se.offers_created }}</td>
+                <td class="text-success fw-bold">{{ se.claimed_count }}</td>
+                <td class="text-danger">{{ se.expired_count }}</td>
+                <td><span class="badge bg-success-subtle text-success">{{ se.conversion_rate_pct }}%</span></td>
+                <td><span class="badge bg-light text-dark border">{{ se.expiry_rate_pct }}%</span></td>
+                <td>{{ se.kg_saved }} kg</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
   </div>
 
-  <!-- Row 5: Live Model Performance Monitoring Registry -->
+  <!-- Row 4b: Unified AI Decision Support Queue & Independent Crowd Observation Logger -->
+  <div class="row g-4 mb-4">
+    <div class="col-lg-8">
+      <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
+        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+          <div>
+            <h5 class="fw-bold mb-0"><i class="fa-solid fa-brain text-danger me-2"></i> AI Decision Support Queue (Human-in-the-Loop)</h5>
+            <small class="text-muted">Unified cross-model recommendations awaiting authorized staff/admin approval</small>
+          </div>
+          <div class="d-flex gap-2">
+            <span class="badge bg-warning text-dark rounded-pill">{{ decision_stats.pending }} Pending</span>
+            <span class="badge bg-success rounded-pill">{{ decision_stats.approved }} Approved</span>
+            <span class="badge bg-secondary rounded-pill">{{ decision_stats.rejected }} Rejected</span>
+          </div>
+        </div>
+
+        <div class="d-flex flex-column gap-2" style="max-height: 360px; overflow-y: auto;">
+          {% for dec in ai_decisions %}
+            <div class="p-3 border rounded-3 bg-light">
+              <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                <div>
+                  <span class="badge {% if dec.status == 'APPROVED' %}bg-success{% elif dec.status == 'REJECTED' %}bg-secondary{% else %}bg-warning text-dark{% endif %} me-1">{{ dec.status }}</span>
+                  <span class="badge bg-light text-dark border me-1">{{ dec.category }}</span>
+                  <span class="fw-bold small">{{ dec.title }}</span>
+                </div>
+                <span class="text-muted small">Conf: {{ (dec.confidence * 100)|int }}%</span>
+              </div>
+              <div class="small text-dark mb-1">{{ dec.recommendation_text }}</div>
+              <div class="text-muted mb-2" style="font-size: 0.72rem;">Source: {{ dec.source_models }} • {{ dec.explanation }}</div>
+              {% if dec.status == 'PENDING' %}
+                <form action="{{ url_for('admin.review_ai_decision', decision_id=dec.id) }}" method="POST" class="d-flex gap-2 flex-wrap">
+                  <input type="text" name="review_notes" class="form-control form-control-sm" placeholder="Decision note / outcome observation">
+                  <button type="submit" name="action" value="approve" class="btn btn-success btn-sm rounded-pill px-3">Approve</button>
+                  <button type="submit" name="action" value="reject" class="btn btn-outline-secondary btn-sm rounded-pill px-3">Reject</button>
+                </form>
+              {% elif dec.review_notes %}
+                <div class="small text-success"><i class="fa-solid fa-check me-1"></i> Review Note: {{ dec.review_notes }}</div>
+              {% endif %}
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-4">
+      <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
+        <h5 class="fw-bold mb-1"><i class="fa-solid fa-users-viewfinder text-primary me-2"></i> Log Crowd Observation</h5>
+        <small class="text-muted d-block mb-3">Record independent headcount & queue length for model calibration</small>
+        <form action="{{ url_for('admin.log_crowd_observation') }}" method="POST" class="d-flex flex-column gap-2 mb-3">
+          <select name="time_slot" class="form-select form-select-sm">
+            {% for ts in time_slots %}
+              <option value="{{ ts }}">{{ ts }}</option>
+            {% endfor %}
+          </select>
+          <div class="row g-2">
+            <div class="col-6">
+              <label class="form-label small mb-0">Headcount</label>
+              <input type="number" name="observed_headcount" class="form-control form-control-sm" value="25" min="0" required>
+            </div>
+            <div class="col-6">
+              <label class="form-label small mb-0">Queue Length</label>
+              <input type="number" name="observed_queue_length" class="form-control form-control-sm" value="5" min="0" required>
+            </div>
+          </div>
+          <input type="text" name="notes" class="form-control form-control-sm" placeholder="Counter observation note">
+          <button type="submit" class="btn btn-primary btn-sm rounded-pill">Save Independent Observation</button>
+        </form>
+        {% if crowd_observations %}
+          <div class="small fw-semibold mb-1">Recent Ground-Truth Audits:</div>
+          {% for ob in crowd_observations[:4] %}
+            <div class="d-flex justify-content-between small border-bottom py-1">
+              <span>{{ ob.time_slot }} ({{ ob.observed_headcount }}p / q{{ ob.observed_queue_length }})</span>
+              <span class="badge bg-dark">{{ ob.observed_level }}</span>
+            </div>
+          {% endfor %}
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- Row 5: Data Quality, Drift Monitoring & Registered Model Registry with Rollback -->
   <div class="card border-0 shadow-sm rounded-4 p-4 bg-white">
     <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
       <div>
-        <h5 class="fw-bold mb-0"><i class="fa-solid fa-microchip text-dark me-2"></i> Registered AI/ML Model Performance Monitoring</h5>
-        <small class="text-muted">Live metrics, dataset provenance & version lineage from <code>ai/saved_models/registry.json</code></small>
+        <h5 class="fw-bold mb-0"><i class="fa-solid fa-microchip text-dark me-2"></i> MLOps Monitoring, Data Quality, Drift & Model Registry</h5>
+        <small class="text-muted">Dataset completeness: <b>{{ data_quality.completeness_score_pct }}%</b> • Retrain job: <b>{{ retrain_status.state }}</b> • Drift: <b>{{ drift_report.overall_status }}</b></small>
       </div>
       <span class="badge bg-dark rounded-pill px-3 py-2">{{ model_registry_data|length }} Active Models</span>
     </div>
+
+    <div class="row g-2 mb-3 text-center small">
+      <div class="col-md-2 col-4"><div class="p-2 bg-light rounded border"><div class="text-muted">Order Days</div><b>{{ data_quality.distinct_order_days }}</b></div></div>
+      <div class="col-md-2 col-4"><div class="p-2 bg-light rounded border"><div class="text-muted">Prep Timestamps</div><b>{{ data_quality.observed_prep_duration_rows }}</b></div></div>
+      <div class="col-md-2 col-4"><div class="p-2 bg-light rounded border"><div class="text-muted">Crowd Audits</div><b>{{ data_quality.independent_crowd_observations }}</b></div></div>
+      <div class="col-md-2 col-4"><div class="p-2 bg-light rounded border"><div class="text-muted">Rec Interactions</div><b>{{ data_quality.recommendation_interactions }}</b></div></div>
+      <div class="col-md-2 col-4"><div class="p-2 bg-light rounded border"><div class="text-muted">Inference Logs</div><b>{{ data_quality.logged_inferences }}</b></div></div>
+      <div class="col-md-2 col-4"><div class="p-2 bg-light rounded border"><div class="text-muted">Reviews</div><b>{{ data_quality.feedback_reviews }}</b></div></div>
+    </div>
+
+    {% if drift_report.checks %}
+      <div class="d-flex flex-wrap gap-2 mb-3">
+        {% for dc in drift_report.checks %}
+          <span class="badge {% if dc.status == 'HEALTHY' %}bg-success-subtle text-success border border-success{% elif dc.status == 'WARNING' %}bg-warning-subtle text-dark border border-warning{% else %}bg-danger text-white{% endif %} px-3 py-2">
+            {{ dc.model }} • {{ dc.metric }}: {{ dc.live_value }} (base {{ dc.baseline_value }}) [{{ dc.status }}]
+          </span>
+        {% endfor %}
+      </div>
+    {% endif %}
 
     <div class="table-responsive">
       <table class="table table-sm table-hover align-middle small mb-0">
         <thead class="table-light">
           <tr>
             <th>Model Key</th>
-            <th>Version</th>
+            <th>Version & Fingerprint</th>
             <th>Winning Algorithm</th>
             <th>Dataset Source & Size</th>
             <th>Evaluated Metrics</th>
             <th>Baseline Comparison</th>
-            <th>Last Trained</th>
+            <th>Rollback</th>
           </tr>
         </thead>
         <tbody>
           {% for key, m in model_registry_data.items() %}
             <tr>
               <td class="fw-bold">{{ key }}</td>
-              <td><span class="badge bg-light text-dark border">v{{ m.version }}</span></td>
+              <td>
+                <span class="badge bg-light text-dark border">v{{ m.version }}</span>
+                <div class="text-muted" style="font-size: 0.68rem;">{{ m.dataset_info.dataset_version or 'N/A' }}</div>
+              </td>
               <td>{{ m.algorithm }}</td>
               <td class="text-muted">
                 <div>{{ m.dataset_info.source }}</div>
@@ -402,6 +528,7 @@
                 {% if m.metrics.rmse is defined %}RMSE: <b>{{ m.metrics.rmse }}</b> {% endif %}
                 {% if m.metrics.accuracy is defined %}Acc: <b>{{ (m.metrics.accuracy * 100)|round(1) }}%</b> {% endif %}
                 {% if m.metrics.f1_score is defined %}F1: <b>{{ (m.metrics.f1_score * 100)|round(1) }}%</b> {% endif %}
+                {% if m.metrics.brier_score is defined and m.metrics.brier_score is not none %}Brier: <b>{{ m.metrics.brier_score }}</b>{% endif %}
               </td>
               <td class="text-muted">
                 {% if m.baseline_metrics %}
@@ -411,7 +538,16 @@
                   {% if m.baseline_metrics.sentiment_f1 is defined %}Base F1: {{ (m.baseline_metrics.sentiment_f1 * 100)|round(1) }}%{% endif %}
                 {% endif %}
               </td>
-              <td class="text-muted">{{ m.trained_at }}</td>
+              <td>
+                {% set hist = model_histories.get(key, []) %}
+                {% if hist|length > 1 %}
+                  <form action="{{ url_for('admin.rollback_model', model_key=key) }}" method="POST">
+                    <button type="submit" class="btn btn-outline-dark btn-sm rounded-pill px-2 py-0">Rollback</button>
+                  </form>
+                {% else %}
+                  <span class="text-muted" style="font-size: 0.72rem;">Latest only</span>
+                {% endif %}
+              </td>
             </tr>
           {% endfor %}
         </tbody>

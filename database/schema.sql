@@ -205,6 +205,9 @@ CREATE TABLE IF NOT EXISTS ai_predictions (
     target_date DATE NOT NULL,
     payload_json TEXT NOT NULL,
     explanation TEXT,
+    model_version VARCHAR(32) DEFAULT '2.0',
+    confidence DECIMAL(5,4) DEFAULT 0.8000,
+    latency_ms DECIMAL(8,2) DEFAULT 0.00,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -229,6 +232,7 @@ CREATE TABLE IF NOT EXISTS food_rescue_offers (
     safety_notes TEXT,
     predicted_claim_prob DECIMAL(5,4) DEFAULT 0.7500,
     recommended_window_minutes INT DEFAULT 45,
+    strategy_variant VARCHAR(40) DEFAULT 'adaptive_bayesian',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (original_order_id) REFERENCES orders(id) ON DELETE CASCADE,
     FOREIGN KEY (original_student_id) REFERENCES users(id) ON DELETE CASCADE,
@@ -255,10 +259,56 @@ CREATE TABLE IF NOT EXISTS food_ingredient_map (
     FOREIGN KEY (inventory_id) REFERENCES inventory(id) ON DELETE CASCADE
 );
 
+-- 18. Independent Crowd Observations Table (Queue / Headcount Audits)
+CREATE TABLE IF NOT EXISTS crowd_observations (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    observed_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    time_slot VARCHAR(30) NOT NULL,
+    observed_headcount INT NOT NULL DEFAULT 0,
+    observed_queue_length INT NOT NULL DEFAULT 0,
+    observed_level VARCHAR(20) NOT NULL,
+    observer_id INT NULL,
+    notes TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 19. Student Recommendation Interactions Table (Impressions, Clicks, Cart Adds)
+CREATE TABLE IF NOT EXISTS recommendation_interactions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    student_id INT NOT NULL,
+    food_id INT NOT NULL,
+    event_type VARCHAR(30) NOT NULL,
+    context_slot VARCHAR(30) NULL,
+    position INT DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 20. Unified AI Decision Support Audit Log
+CREATE TABLE IF NOT EXISTS ai_decisions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    decision_key VARCHAR(120) NOT NULL,
+    category VARCHAR(40) NOT NULL,
+    title VARCHAR(180) NOT NULL,
+    recommendation_text TEXT NOT NULL,
+    explanation TEXT,
+    confidence DECIMAL(5,4) DEFAULT 0.7500,
+    source_models VARCHAR(120),
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+    reviewed_by INT NULL,
+    reviewed_at DATETIME NULL,
+    review_notes TEXT,
+    outcome_notes TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Indexes for lightning fast queries
 CREATE INDEX idx_orders_student ON orders(student_id);
 CREATE INDEX idx_orders_status ON orders(order_status);
+CREATE INDEX idx_orders_created ON orders(created_at);
 CREATE INDEX idx_food_category ON food_items(category_id);
 CREATE INDEX idx_seat_bookings_date_slot ON seat_bookings(booking_date, time_slot);
 CREATE INDEX idx_feedback_sentiment ON feedback(sentiment);
 CREATE INDEX idx_rescue_offers_status ON food_rescue_offers(offer_status);
+CREATE INDEX idx_crowd_obs_at ON crowd_observations(observed_at);
+CREATE INDEX idx_rec_int_uf ON recommendation_interactions(student_id, food_id);
+CREATE INDEX idx_ai_dec_status ON ai_decisions(status);

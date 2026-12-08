@@ -7,7 +7,14 @@ load_dotenv(os.path.join(BASE_DIR, '.env'))
 
 class Config:
     """Smart Canteen System Configuration"""
-    SECRET_KEY = os.environ.get('SECRET_KEY', 'smart-canteen-super-secret-key-2026-xyz987')
+    SECRET_KEY = os.environ.get('SECRET_KEY') or os.urandom(32).hex()
+
+    # Security & Rate Limiting
+    CSRF_ENABLED = os.environ.get('CSRF_ENABLED', '1') == '1'
+    RATE_LIMIT_WINDOW_SECONDS = int(os.environ.get('RATE_LIMIT_WINDOW_SECONDS', 60))
+    RATE_LIMIT_AUTH_MAX = int(os.environ.get('RATE_LIMIT_AUTH_MAX', 20))
+    RATE_LIMIT_API_MAX = int(os.environ.get('RATE_LIMIT_API_MAX', 120))
+    INFERENCE_CACHE_TTL_SECONDS = int(os.environ.get('INFERENCE_CACHE_TTL_SECONDS', 90))
     
     # Database Configuration: 'postgres', 'mysql', 'sqlite', or 'auto'
     DB_TYPE = os.environ.get('DB_TYPE', 'auto')

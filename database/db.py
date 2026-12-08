@@ -313,6 +313,45 @@ def _migrate_database_schema(conn, backend, cache_key=None):
                     FOREIGN KEY (food_id) REFERENCES food_items(id) ON DELETE CASCADE,
                     FOREIGN KEY (inventory_id) REFERENCES inventory(id) ON DELETE CASCADE
                 );
+
+                CREATE TABLE IF NOT EXISTS crowd_observations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    observed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    time_slot TEXT NOT NULL,
+                    observed_headcount INTEGER NOT NULL DEFAULT 0,
+                    observed_queue_length INTEGER NOT NULL DEFAULT 0,
+                    observed_level TEXT NOT NULL,
+                    observer_id INTEGER,
+                    notes TEXT,
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE TABLE IF NOT EXISTS recommendation_interactions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    student_id INTEGER NOT NULL,
+                    food_id INTEGER NOT NULL,
+                    event_type TEXT NOT NULL,
+                    context_slot TEXT,
+                    position INTEGER DEFAULT 0,
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE TABLE IF NOT EXISTS ai_decisions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    decision_key TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    recommendation_text TEXT NOT NULL,
+                    explanation TEXT,
+                    confidence REAL DEFAULT 0.75,
+                    source_models TEXT,
+                    status TEXT NOT NULL DEFAULT 'PENDING',
+                    reviewed_by INTEGER,
+                    reviewed_at TEXT,
+                    review_notes TEXT,
+                    outcome_notes TEXT,
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+                );
             """)
             cur = conn.cursor()
             table_alterations = {
@@ -337,9 +376,15 @@ def _migrate_database_schema(conn, backend, cache_key=None):
                     ("safety_notes", "TEXT"),
                     ("predicted_claim_prob", "REAL DEFAULT 0.75"),
                     ("recommended_window_minutes", "INTEGER DEFAULT 45"),
+                    ("strategy_variant", "TEXT DEFAULT 'adaptive_bayesian'"),
                 ],
                 "inventory": [
                     ("supplier_lead_days", "INTEGER DEFAULT 2"),
+                ],
+                "ai_predictions": [
+                    ("model_version", "TEXT DEFAULT '2.0'"),
+                    ("confidence", "REAL DEFAULT 0.8"),
+                    ("latency_ms", "REAL DEFAULT 0.0"),
                 ],
             }
             for tbl, cols in table_alterations.items():
@@ -351,6 +396,16 @@ def _migrate_database_schema(conn, backend, cache_key=None):
                             conn.execute(f"ALTER TABLE {tbl} ADD COLUMN {col_name} {col_def}")
                         except Exception:
                             pass
+            for idx_sql in [
+                "CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at)",
+                "CREATE INDEX IF NOT EXISTS idx_crowd_obs_at ON crowd_observations(observed_at)",
+                "CREATE INDEX IF NOT EXISTS idx_rec_int_user_food ON recommendation_interactions(student_id, food_id)",
+                "CREATE INDEX IF NOT EXISTS idx_ai_dec_status ON ai_decisions(status)",
+            ]:
+                try:
+                    conn.execute(idx_sql)
+                except Exception:
+                    pass
             conn.commit()
             _seed_smart_reference_data(conn, backend)
         elif backend == 'postgres':
@@ -376,6 +431,7 @@ def _migrate_database_schema(conn, backend, cache_key=None):
                     safety_notes TEXT,
                     predicted_claim_prob REAL DEFAULT 0.75,
                     recommended_window_minutes INT DEFAULT 45,
+                    strategy_variant VARCHAR(40) DEFAULT 'adaptive_bayesian',
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     FOREIGN KEY (original_order_id) REFERENCES orders(id) ON DELETE CASCADE,
                     FOREIGN KEY (original_student_id) REFERENCES users(id) ON DELETE CASCADE,
@@ -397,6 +453,42 @@ def _migrate_database_schema(conn, backend, cache_key=None):
                     FOREIGN KEY (food_id) REFERENCES food_items(id) ON DELETE CASCADE,
                     FOREIGN KEY (inventory_id) REFERENCES inventory(id) ON DELETE CASCADE
                 );
+                CREATE TABLE IF NOT EXISTS crowd_observations (
+                    id SERIAL PRIMARY KEY,
+                    observed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    time_slot VARCHAR(30) NOT NULL,
+                    observed_headcount INT NOT NULL DEFAULT 0,
+                    observed_queue_length INT NOT NULL DEFAULT 0,
+                    observed_level VARCHAR(20) NOT NULL,
+                    observer_id INT,
+                    notes TEXT,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE TABLE IF NOT EXISTS recommendation_interactions (
+                    id SERIAL PRIMARY KEY,
+                    student_id INT NOT NULL,
+                    food_id INT NOT NULL,
+                    event_type VARCHAR(30) NOT NULL,
+                    context_slot VARCHAR(30),
+                    position INT DEFAULT 0,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE TABLE IF NOT EXISTS ai_decisions (
+                    id SERIAL PRIMARY KEY,
+                    decision_key VARCHAR(120) NOT NULL,
+                    category VARCHAR(40) NOT NULL,
+                    title VARCHAR(180) NOT NULL,
+                    recommendation_text TEXT NOT NULL,
+                    explanation TEXT,
+                    confidence REAL DEFAULT 0.75,
+                    source_models VARCHAR(120),
+                    status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+                    reviewed_by INT,
+                    reviewed_at TIMESTAMP,
+                    review_notes TEXT,
+                    outcome_notes TEXT,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
                 ALTER TABLE orders ADD COLUMN IF NOT EXISTS cancellation_fee DECIMAL(10,2) DEFAULT 0.00;
                 ALTER TABLE orders ADD COLUMN IF NOT EXISTS refund_amount DECIMAL(10,2) DEFAULT 0.00;
                 ALTER TABLE orders ADD COLUMN IF NOT EXISTS cancellation_reason TEXT;
@@ -415,7 +507,15 @@ def _migrate_database_schema(conn, backend, cache_key=None):
                 ALTER TABLE food_rescue_offers ADD COLUMN IF NOT EXISTS safety_notes TEXT;
                 ALTER TABLE food_rescue_offers ADD COLUMN IF NOT EXISTS predicted_claim_prob REAL DEFAULT 0.75;
                 ALTER TABLE food_rescue_offers ADD COLUMN IF NOT EXISTS recommended_window_minutes INT DEFAULT 45;
+                ALTER TABLE food_rescue_offers ADD COLUMN IF NOT EXISTS strategy_variant VARCHAR(40) DEFAULT 'adaptive_bayesian';
                 ALTER TABLE inventory ADD COLUMN IF NOT EXISTS supplier_lead_days INT DEFAULT 2;
+                ALTER TABLE ai_predictions ADD COLUMN IF NOT EXISTS model_version VARCHAR(32) DEFAULT '2.0';
+                ALTER TABLE ai_predictions ADD COLUMN IF NOT EXISTS confidence REAL DEFAULT 0.8;
+                ALTER TABLE ai_predictions ADD COLUMN IF NOT EXISTS latency_ms REAL DEFAULT 0.0;
+                CREATE INDEX IF NOT EXISTS idx_orders_created_pg ON orders(created_at);
+                CREATE INDEX IF NOT EXISTS idx_crowd_obs_at_pg ON crowd_observations(observed_at);
+                CREATE INDEX IF NOT EXISTS idx_rec_int_uf_pg ON recommendation_interactions(student_id, food_id);
+                CREATE INDEX IF NOT EXISTS idx_ai_dec_status_pg ON ai_decisions(status);
             """)
             conn.commit()
             _seed_smart_reference_data(conn, backend)
@@ -433,6 +533,11 @@ def _get_sqlite_connection(sqlite_path=None):
     conn = sqlite3.connect(target_path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    try:
+        conn.execute("PRAGMA journal_mode = WAL")
+        conn.execute("PRAGMA busy_timeout = 5000")
+    except Exception:
+        pass
     conn.create_function("GREATEST", -1, max)
     conn.create_function("greatest", -1, max)
     conn.create_function("LEAST", -1, min)

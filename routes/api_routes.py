@@ -4,8 +4,10 @@ from flask import Blueprint, request, jsonify, session
 from database.db import query_db, execute_db
 from ai.chatbot import canteen_bot
 from ai.recommendation import recommendation_engine
+from ai.crowd_prediction import crowd_predictor
 from ai.prep_time_prediction import prep_time_predictor
 from ai.model_registry import model_registry
+from ai.mlops_monitor import mlops_monitor
 from services.order_service import order_service
 from services.seat_service import seat_service
 from services.notification_service import notification_service
@@ -42,16 +44,35 @@ def chat():
 
 @api_bp.route('/cart/prep-time', methods=['POST'])
 def get_cart_prep_time():
-    """Calculates live AI estimated prep time & queue congestion for items in cart"""
+    """Calculates live AI estimated prep time, uncertainty bounds & queue congestion for items in cart"""
     data = request.get_json(silent=True) or {}
     item_specs = data.get('items') or data.get('item_ids', [])
     prep_info = order_service.calculate_smart_prep_time(item_specs)
     return jsonify({
         "prep_minutes": prep_info['prep_minutes'],
+        "eta_low_mins": prep_info.get('eta_low_mins', prep_info['prep_minutes']),
+        "eta_high_mins": prep_info.get('eta_high_mins', prep_info['prep_minutes']),
         "pickup_time_str": prep_info['pickup_time_str'],
+        "pickup_window_str": prep_info.get('pickup_window_str', prep_info['pickup_time_str']),
         "active_queue": prep_info['active_queue_count'],
         "congestion_level": prep_info.get('congestion_level', 'LOW'),
     })
+
+
+@api_bp.route('/recommendations/interact', methods=['POST'])
+def track_recommendation_interaction():
+    """Logs student clicks/views/cart adds for continuous recommendation learning."""
+    user_id = session.get('user_id')
+    if not user_id:
+        return jsonify({"success": False, "error": "Authentication required"}), 401
+    data = request.get_json(silent=True) or {}
+    food_id = data.get('food_id')
+    event_type = data.get('event_type', 'click')
+    position = int(data.get('position', 0) or 0)
+    if not food_id:
+        return jsonify({"success": False, "error": "food_id is required"}), 400
+    recommendation_engine.record_interaction(user_id, int(food_id), event_type=event_type, position=position)
+    return jsonify({"success": True})
 
 
 @api_bp.route('/recommendations/similar/<int:food_id>')
@@ -185,8 +206,31 @@ def kitchen_live_orders():
 @api_bp.route('/admin/ai-metrics')
 @api_role_required(['admin'])
 def admin_ai_metrics():
-    """Returns versioned AI model metrics and registry metadata for admin monitoring."""
-    return jsonify({"success": True, "models": model_registry.list_all_models()})
+    """Returns versioned AI model metrics, data quality & drift telemetry for admin monitoring."""
+    return jsonify({
+        "success": True,
+        "models": model_registry.list_all_models(),
+        "data_quality": mlops_monitor.get_data_quality_indicators(),
+        "drift": mlops_monitor.detect_data_and_prediction_drift(),
+    })
+
+
+@api_bp.route('/admin/retrain-status')
+@api_role_required(['admin'])
+def admin_retrain_status():
+    return jsonify({"success": True, "retrain": mlops_monitor.get_retrain_status()})
+
+
+@api_bp.route('/crowd/observe', methods=['POST'])
+@api_role_required(['staff', 'admin'])
+def record_crowd_observation_api():
+    data = request.get_json(silent=True) or {}
+    slot = data.get('time_slot', '12:30 - 01:00')
+    headcount = int(data.get('observed_headcount', 0))
+    queue_len = int(data.get('observed_queue_length', 0))
+    notes = str(data.get('notes', ''))
+    res = crowd_predictor.record_crowd_observation(slot, headcount, queue_len, observer_id=session['user_id'], notes=notes)
+    return jsonify({"success": True, "observation": res})
 
 @api_bp.route('/rescue/active-offers')
 def get_active_rescue_offers():

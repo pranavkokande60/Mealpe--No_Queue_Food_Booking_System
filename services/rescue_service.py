@@ -62,6 +62,7 @@ class RescueService:
             timing = rescue_optimizer.evaluate_rescue_offer_timing(fid, now=now)
             rec_window = int(timing.get("recommended_window_minutes", self.DEFAULT_EXPIRY_MINUTES))
             pred_prob = float(timing.get("predicted_claim_prob", 0.70))
+            strategy_variant = timing.get("strategy_variant", "adaptive_bayesian")
 
             expires_at_dt = now + datetime.timedelta(minutes=rec_window)
             expires_at_str = expires_at_dt.strftime("%Y-%m-%d %H:%M:%S")
@@ -78,8 +79,8 @@ class RescueService:
                 INSERT INTO food_rescue_offers
                 (original_order_id, original_student_id, food_id, food_name, quantity_available, quantity_claimed,
                  original_price, rescue_price, discount_percent, offer_status, collection_point, expires_at,
-                 safety_verified, predicted_claim_prob, recommended_window_minutes, created_at)
-                VALUES (%s, %s, %s, %s, %s, 0, %s, %s, %s, %s, 'College Canteen Central Counter', %s, %s, %s, %s, NOW())
+                 safety_verified, predicted_claim_prob, recommended_window_minutes, strategy_variant, created_at)
+                VALUES (%s, %s, %s, %s, %s, 0, %s, %s, %s, %s, 'College Canteen Central Counter', %s, %s, %s, %s, %s, NOW())
             """, (
                 order_id,
                 original_student_id,
@@ -94,6 +95,7 @@ class RescueService:
                 safety_flag,
                 pred_prob,
                 rec_window,
+                strategy_variant,
             ))
 
             offer_record = {
@@ -459,9 +461,14 @@ class RescueService:
 
         total_created = int(offer_stats.get("total_offers_created") or 0)
         offers_claimed = int(offer_stats.get("offers_claimed_count") or 0)
+        offers_expired = int(offer_stats.get("offers_expired_count") or 0)
         total_meals_resold = int(offer_stats.get("total_meals_resold") or 0)
         food_waste_saved_kg = round(total_meals_resold * self.AVG_MEAL_WEIGHT_KG, 2)
         conversion_rate_pct = round((offers_claimed / total_created) * 100.0, 1) if total_created > 0 else 0.0
+        expiry_rate_pct = round((offers_expired / total_created) * 100.0, 1) if total_created > 0 else 0.0
+
+        from ai.rescue_optimizer import rescue_optimizer
+        strategy_breakdown = rescue_optimizer.get_strategy_experiment_results()
 
         return {
             "total_cancelled_orders": cancel_stats["total_cancelled"],
@@ -470,10 +477,12 @@ class RescueService:
             "total_offers_created": total_created,
             "total_meals_resold": total_meals_resold,
             "offers_claimed_count": offers_claimed,
-            "offers_expired_count": int(offer_stats.get("offers_expired_count") or 0),
+            "offers_expired_count": offers_expired,
             "pending_safety_count": int(offer_stats.get("pending_safety_count") or 0),
             "discarded_count": int(offer_stats.get("discarded_count") or 0),
             "conversion_rate_pct": conversion_rate_pct,
+            "expiry_rate_pct": expiry_rate_pct,
+            "strategy_experiments": strategy_breakdown,
             "total_rescue_revenue": float(offer_stats["total_rescue_revenue"]),
             "food_waste_saved_valuation": float(offer_stats["total_food_value_saved"]),
             "food_waste_saved_kg": food_waste_saved_kg,

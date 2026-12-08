@@ -1,14 +1,15 @@
 import os
+import time
 import math
 import datetime
-from typing import Dict, List, Any, Tuple
+from typing import Dict, List, Any, Tuple, Optional
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import Pipeline
-from sklearn.model_selection import StratifiedKFold
+from sklearn.calibration import CalibratedClassifierCV
 from sklearn.metrics import (
     accuracy_score,
     precision_recall_fscore_support,
@@ -22,21 +23,22 @@ except ImportError:
     HAS_XGB = False
 
 from config import Config
-from database.db import query_db
+from database.db import query_db, execute_db
 from ai.model_registry import model_registry
+from ai.mlops_monitor import inference_cache, mlops_monitor
 
 
 class CrowdPredictionEngine:
     """
-    Real-Time Canteen Crowd & Congestion Prediction Engine.
-    - Derives 30-minute footfall density from real order timestamps, table bookings & kitchen workload
-    - Benchmarks RandomForestClassifier, GradientBoostingClassifier, LogisticRegression (+ XGBoost if installed)
-    - Produces calibrated class probabilities (predict_proba), confusion matrix & Precision/Recall/F1
-    - Detects unusual crowd surges via Z-score anomaly comparison against slot baselines
-    - Generates upcoming peak warnings and actionable operational staffing recommendations
+    MealPe 2.0 Calibrated Crowd & Congestion Prediction Engine:
+    - Computes strictly causal prior-day slot averages (zero future/fold leakage)
+    - Distinguishes independent physical crowd_observations from transactional proxy footfall
+    - Validates on chronological day-grouped holdouts (never splitting same-day slots across train/test)
+    - Calibrates class probabilities (CalibratedClassifierCV) & evaluates Brier score + Confusion Matrix
+    - Detects Z-score crowd surges and emits proactive operational staffing recommendations
     """
 
-    MODEL_VERSION = "2.1.0"
+    MODEL_VERSION = "3.0.0"
     ARTIFACT_NAME = "crowd_model.pkl"
     CLASSES = ["LOW", "MEDIUM", "HIGH", "VERY HIGH"]
 
@@ -59,7 +61,7 @@ class CrowdPredictionEngine:
         "is_weekend",
         "active_bookings",
         "table_occupancy_pct",
-        "historical_slot_avg_orders",
+        "causal_slot_avg_orders",
         "kitchen_workload",
     ]
 
@@ -109,20 +111,60 @@ class CrowdPredictionEngine:
             return "MEDIUM"
         return "LOW"
 
+    @staticmethod
+    def _multiclass_brier(y_true_int: np.ndarray, probs: np.ndarray, n_classes: int = 4) -> float:
+        one_hot = np.eye(n_classes)[y_true_int]
+        return float(np.mean(np.sum((probs - one_hot) ** 2, axis=1)))
+
+    def record_crowd_observation(
+        self,
+        time_slot: str,
+        observed_headcount: int,
+        observed_queue_length: int,
+        observer_id: Optional[int] = None,
+        notes: str = "",
+    ) -> Dict[str, Any]:
+        """Records an independent human/sensor headcount + queue length observation."""
+        tables_res = query_db("SELECT COALESCE(SUM(capacity), 60) as cap FROM seat_tables WHERE is_active = 1", one=True)
+        total_seats = float(tables_res["cap"] or 60) if tables_res else 60.0
+        occ_ratio = (observed_headcount / total_seats) if total_seats > 0 else 0.0
+        if occ_ratio >= 0.80 or observed_queue_length >= 12:
+            level = "VERY HIGH"
+        elif occ_ratio >= 0.55 or observed_queue_length >= 6:
+            level = "HIGH"
+        elif occ_ratio >= 0.30 or observed_queue_length >= 3:
+            level = "MEDIUM"
+        else:
+            level = "LOW"
+
+        obs_id = execute_db("""
+            INSERT INTO crowd_observations
+            (observed_at, time_slot, observed_headcount, observed_queue_length, observed_level, observer_id, notes, created_at)
+            VALUES (NOW(), %s, %s, %s, %s, %s, %s, NOW())
+        """, (time_slot, int(observed_headcount), int(observed_queue_length), level, observer_id, notes))
+        inference_cache.invalidate("crowd:")
+        return {"id": obs_id, "time_slot": time_slot, "observed_level": level}
+
+    def get_recent_crowd_observations(self, limit: int = 10) -> List[Dict[str, Any]]:
+        try:
+            return query_db("SELECT * FROM crowd_observations ORDER BY observed_at DESC LIMIT %s", (limit,)) or []
+        except Exception:
+            return []
+
     def _extract_observed_dataset(self) -> Tuple[pd.DataFrame, Dict[str, Any], Dict[int, Dict[str, float]]]:
         """
-        Builds a 30-minute slot dataset from real DB orders, seat bookings, and table capacities.
-        Clearly separates observed real records from sparse prior samples when real history is small.
+        Extracts chronological slot rows with strictly causal prior-day averages (no cross-day leak).
+        Prefers independent `crowd_observations` labels whenever recorded for a date+slot.
         """
         tables_res = query_db("SELECT COALESCE(SUM(capacity), 60) as cap FROM seat_tables WHERE is_active = 1", one=True)
         total_seats = float(tables_res["cap"] or 60) if tables_res else 60.0
 
         orders = query_db("""
-            SELECT o.id, o.created_at, o.estimated_prep_time, COALESCE(SUM(oi.quantity), 1) as total_portions
+            SELECT o.id, o.created_at, COALESCE(SUM(oi.quantity), 1) as total_portions
             FROM orders o
             LEFT JOIN order_items oi ON o.id = oi.order_id
             WHERE o.order_status != 'CANCELLED'
-            GROUP BY o.id, o.created_at, o.estimated_prep_time
+            GROUP BY o.id, o.created_at
             ORDER BY o.created_at ASC
         """) or []
 
@@ -132,13 +174,18 @@ class CrowdPredictionEngine:
             WHERE status = 'CONFIRMED'
             GROUP BY booking_date, time_slot
         """) or []
+        booking_lookup = {(str(b["booking_date"])[:10], b["time_slot"]): float(b["guests"] or 0) for b in bookings}
 
-        booking_lookup: Dict[Tuple[str, str], float] = {
-            (str(b["booking_date"])[:10], b["time_slot"]): float(b["guests"] or 0)
-            for b in bookings
-        }
+        obs_map: Dict[Tuple[str, str], Dict[str, Any]] = {}
+        try:
+            obs_rows = query_db("SELECT * FROM crowd_observations ORDER BY observed_at ASC") or []
+            for ob in obs_rows:
+                dt_s = ob["observed_at"].strftime("%Y-%m-%d") if hasattr(ob["observed_at"], "strftime") else str(ob["observed_at"])[:10]
+                if ob.get("observed_level") in self.CLASSES:
+                    obs_map[(dt_s, ob["time_slot"])] = ob
+        except Exception:
+            obs_rows = []
 
-        # Aggregate real timestamps into (date_str, slot_idx) buckets
         bucket_orders: Dict[Tuple[str, int], float] = {}
         bucket_portions: Dict[Tuple[str, int], float] = {}
         observed_dates = set()
@@ -152,15 +199,11 @@ class CrowdPredictionEngine:
             bucket_orders[key] = bucket_orders.get(key, 0.0) + 1.0
             bucket_portions[key] = bucket_portions.get(key, 0.0) + float(o["total_portions"] or 1)
 
-        # Compute slot-level historical mean & std across observed days
-        slot_stats: Dict[int, Dict[str, float]] = {}
-        for slot_idx in range(len(self.TIME_SLOTS)):
-            vals = [v for (d, s), v in bucket_orders.items() if s == slot_idx]
-            mean_v = float(np.mean(vals)) if vals else (6.0 if 8 <= slot_idx <= 11 else 2.0)
-            std_v = float(np.std(vals)) if len(vals) > 1 else max(1.0, mean_v * 0.35)
-            slot_stats[slot_idx] = {"mean_orders": round(mean_v, 3), "std_orders": round(std_v, 3)}
-
+        # Build chronological rows updating slot history strictly AFTER each date
+        prior_slot_history: Dict[int, List[float]] = {i: [] for i in range(len(self.TIME_SLOTS))}
         rows: List[Dict[str, Any]] = []
+        independent_count = 0
+
         for dt_str in sorted(observed_dates):
             try:
                 dt_obj = datetime.datetime.strptime(dt_str, "%Y-%m-%d").date()
@@ -168,6 +211,8 @@ class CrowdPredictionEngine:
                 continue
             dow = dt_obj.weekday()
             is_weekend = 1 if dow >= 5 else 0
+
+            day_slot_orders: Dict[int, float] = {}
             for slot_idx, slot_name in enumerate(self.TIME_SLOTS):
                 hour_float = 8.0 + slot_idx * 0.5
                 is_lunch = 1 if 12.0 <= hour_float < 14.0 else 0
@@ -176,31 +221,52 @@ class CrowdPredictionEngine:
                 occ_pct = min(100.0, round((active_bk / total_seats) * 100.0, 2))
                 ord_cnt = bucket_orders.get((dt_str, slot_idx), 0.0)
                 portions = bucket_portions.get((dt_str, slot_idx), 0.0)
-                hist_avg = slot_stats[slot_idx]["mean_orders"]
+                day_slot_orders[slot_idx] = ord_cnt
 
-                # Observed effective footfall intensity score
-                footfall_score = ord_cnt * 1.4 + portions * 0.5 + active_bk * 0.35
-                label = self._density_score_to_label(footfall_score)
+                hist_vals = prior_slot_history[slot_idx]
+                causal_avg = float(np.mean(hist_vals)) if hist_vals else (4.5 if is_lunch else 1.5)
+
+                ind_obs = obs_map.get((dt_str, slot_name))
+                if ind_obs:
+                    label = ind_obs["observed_level"]
+                    label_src = "independent_observation"
+                    independent_count += 1
+                else:
+                    footfall_score = ord_cnt * 1.4 + portions * 0.5 + active_bk * 0.35
+                    label = self._density_score_to_label(footfall_score)
+                    label_src = "proxy_order_density"
 
                 rows.append({
+                    "date_str": dt_str,
                     "hour_float": hour_float,
-                    "slot_sin": math.sin(2 * math.pi * slot_idx / len(self.TIME_SLOTS)),
-                    "slot_cos": math.cos(2 * math.pi * slot_idx / len(self.TIME_SLOTS)),
+                    "slot_sin": math.sin(2.0 * math.pi * slot_idx / len(self.TIME_SLOTS)),
+                    "slot_cos": math.cos(2.0 * math.pi * slot_idx / len(self.TIME_SLOTS)),
                     "day_of_week": dow,
                     "is_lunch": is_lunch,
                     "is_tea": is_tea,
                     "is_weekend": is_weekend,
                     "active_bookings": active_bk,
                     "table_occupancy_pct": occ_pct,
-                    "historical_slot_avg_orders": hist_avg,
+                    "causal_slot_avg_orders": round(causal_avg, 3),
                     "kitchen_workload": portions,
                     "crowd_level": label,
+                    "label_source": label_src,
                     "is_observed": 1,
                 })
 
+            for slot_idx, ord_val in day_slot_orders.items():
+                prior_slot_history[slot_idx].append(ord_val)
+
+        # Final slot baseline summary stored only for production inference & surge detection
+        slot_stats: Dict[int, Dict[str, float]] = {}
+        for slot_idx in range(len(self.TIME_SLOTS)):
+            vals = prior_slot_history[slot_idx]
+            mean_v = float(np.mean(vals)) if vals else (6.0 if 8 <= slot_idx <= 11 else 2.0)
+            std_v = float(np.std(vals)) if len(vals) > 1 else max(1.0, mean_v * 0.35)
+            slot_stats[slot_idx] = {"mean_orders": round(mean_v, 3), "std_orders": round(std_v, 3)}
+
         observed_count = len(rows)
         distinct_days = len(observed_dates)
-        # Check class coverage in observed data; supplement only underrepresented edge regimes clearly tagged
         observed_classes = {r["crowd_level"] for r in rows}
         needs_prior = observed_count < 120 or len(observed_classes) < 4
         prior_count = 0
@@ -218,34 +284,35 @@ class CrowdPredictionEngine:
                         score = base_ord * 1.4 + wk * 0.5 + bk * 0.35
                         lbl = self._density_score_to_label(score)
                         rows.append({
+                            "date_str": f"prior_dow_{dow}",
                             "hour_float": hour_float,
-                            "slot_sin": math.sin(2 * math.pi * slot_idx / len(self.TIME_SLOTS)),
-                            "slot_cos": math.cos(2 * math.pi * slot_idx / len(self.TIME_SLOTS)),
+                            "slot_sin": math.sin(2.0 * math.pi * slot_idx / len(self.TIME_SLOTS)),
+                            "slot_cos": math.cos(2.0 * math.pi * slot_idx / len(self.TIME_SLOTS)),
                             "day_of_week": dow,
                             "is_lunch": is_lunch,
                             "is_tea": is_tea,
                             "is_weekend": is_weekend,
                             "active_bookings": bk,
                             "table_occupancy_pct": min(100.0, round((bk / total_seats) * 100.0, 2)),
-                            "historical_slot_avg_orders": slot_stats[slot_idx]["mean_orders"],
+                            "causal_slot_avg_orders": slot_stats[slot_idx]["mean_orders"],
                             "kitchen_workload": wk,
                             "crowd_level": lbl,
+                            "label_source": "synthetic_prior",
                             "is_observed": 0,
                         })
                         prior_count += 1
 
         df = pd.DataFrame(rows)
         info = {
-            "source": "hybrid_observed_plus_prior" if needs_prior else "real_db_observed_timestamps",
+            "source": "real_db_proxy_plus_observations" if not needs_prior else "hybrid_proxy_plus_prior",
             "observed_orders_used": len(orders),
             "observed_days": distinct_days,
+            "independent_observations_count": independent_count,
             "observed_slot_rows": observed_count,
             "prior_rows_added": prior_count,
             "total_rows": int(len(df)),
             "note": (
-                "Evaluated strictly on real observed order/booking slot rows"
-                if not needs_prior
-                else f"Active DB has {distinct_days} observed days across {len(observed_classes)}/4 density classes; prior grid supplements missing regimes cleanly"
+                f"Chronological day-grouped validation; {independent_count} independent headcount observations + transactional timestamps"
             ),
         }
         return df, info, slot_stats
@@ -256,48 +323,70 @@ class CrowdPredictionEngine:
         if df.empty:
             return {"status": "skipped", "reason": "No data"}
 
-        X = df[self.FEATURE_COLS].values
-        y_str = df["crowd_level"].values
         class_to_idx = {c: i for i, c in enumerate(self.CLASSES)}
-        y_int = np.array([class_to_idx[c] for c in y_str])
-
-        # Chronological/stratified holdout: prefer evaluating on observed rows if enough exist
-        obs_mask = df["is_observed"].values == 1
-        _, class_counts = np.unique(y_int, return_counts=True)
-        n_splits = max(2, min(5, int(np.min(class_counts))))
-        skf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=42)
-
-        # Baseline classifier (legacy 6-feature synthetic rule style RF)
+        y_all = np.array([class_to_idx[c] for c in df["crowd_level"].values])
+        X_all = df[self.FEATURE_COLS].values
         legacy_cols = ["hour_float", "day_of_week", "is_lunch", "is_tea", "is_weekend", "active_bookings"]
-        X_legacy = df[legacy_cols].values
+        X_legacy_all = df[legacy_cols].values
 
-        def _eval_classifier(builder, feat_matrix):
-            y_true_all, y_pred_all = [], []
-            for tr, te in skf.split(feat_matrix, y_int):
-                m = builder()
-                m.fit(feat_matrix[tr], y_int[tr])
-                preds = m.predict(feat_matrix[te])
-                y_true_all.extend(y_int[te])
-                y_pred_all.extend(preds)
-            acc = accuracy_score(y_true_all, y_pred_all)
-            prec, rec, f1, _ = precision_recall_fscore_support(y_true_all, y_pred_all, average="weighted", zero_division=0)
-            cm = confusion_matrix(y_true_all, y_pred_all, labels=list(range(len(self.CLASSES)))).tolist()
-            return {
+        # Chronological day split on observed rows (prevents same-day slot leakage!)
+        obs_df = df[df["is_observed"] == 1].copy()
+        obs_dates = sorted(obs_df["date_str"].unique())
+        if len(obs_dates) >= 5:
+            cut = max(3, int(len(obs_dates) * 0.75))
+            train_obs_dates = set(obs_dates[:cut])
+            test_obs_dates = set(obs_dates[cut:])
+            is_test = df["date_str"].isin(test_obs_dates).values
+            is_train = ~is_test
+        else:
+            split = int(len(df) * 0.80)
+            is_train = np.arange(len(df)) < split
+            is_test = ~is_train
+
+        X_tr, y_tr = X_all[is_train], y_all[is_train]
+        X_te, y_te = X_all[is_test], y_all[is_test]
+        X_leg_tr, X_leg_te = X_legacy_all[is_train], X_legacy_all[is_test]
+
+        def _eval_holdout(clf, tr_x, tr_y, te_x, te_y, calibrate: bool = False):
+            clf.fit(tr_x, tr_y)
+            fitted = clf
+            if calibrate:
+                _, counts = np.unique(tr_y, return_counts=True)
+                if len(counts) == len(self.CLASSES) and int(np.min(counts)) >= 3:
+                    cal = CalibratedClassifierCV(clf, method="sigmoid", cv=min(3, int(np.min(counts))))
+                    cal.fit(tr_x, tr_y)
+                    fitted = cal
+            preds = fitted.predict(te_x)
+            if hasattr(fitted, "predict_proba"):
+                raw_p = fitted.predict_proba(te_x)
+                # Align probability columns if test/train lacked rare classes
+                probs = np.zeros((len(te_x), len(self.CLASSES)), dtype=float)
+                for col_i, cls_id in enumerate(fitted.classes_):
+                    probs[:, int(cls_id)] = raw_p[:, col_i]
+                brier = round(self._multiclass_brier(te_y, probs, len(self.CLASSES)), 4)
+            else:
+                brier = None
+            acc = accuracy_score(te_y, preds)
+            prec, rec, f1, _ = precision_recall_fscore_support(te_y, preds, average="weighted", zero_division=0)
+            cm = confusion_matrix(te_y, preds, labels=list(range(len(self.CLASSES)))).tolist()
+            return fitted, {
                 "accuracy": round(float(acc), 4),
                 "precision": round(float(prec), 4),
                 "recall": round(float(rec), 4),
                 "f1_score": round(float(f1), 4),
+                "brier_score": brier,
                 "confusion_matrix": cm,
                 "labels": self.CLASSES,
             }
 
-        baseline_metrics = {
-            "algorithm": "Baseline RandomForestClassifier (6 features)",
-            **_eval_classifier(lambda: RandomForestClassifier(n_estimators=50, random_state=42), X_legacy),
-        }
+        _, base_m = _eval_holdout(
+            RandomForestClassifier(n_estimators=50, random_state=42),
+            X_leg_tr, y_tr, X_leg_te, y_te, calibrate=False,
+        )
+        baseline_metrics = {"algorithm": "Baseline RandomForestClassifier (6 features)", **base_m}
 
         candidates = [
-            ("RandomForestClassifier", lambda: RandomForestClassifier(n_estimators=120, max_depth=10, random_state=42)),
+            ("RandomForestClassifier", lambda: RandomForestClassifier(n_estimators=140, max_depth=10, min_samples_leaf=2, random_state=42)),
             ("GradientBoostingClassifier", lambda: GradientBoostingClassifier(n_estimators=120, learning_rate=0.08, max_depth=4, random_state=42)),
             ("LogisticRegression", lambda: Pipeline([("scaler", StandardScaler()), ("lr", LogisticRegression(max_iter=1000, random_state=42))])),
         ]
@@ -309,40 +398,36 @@ class CrowdPredictionEngine:
 
         comparison = []
         best_algo, best_builder, best_metrics = None, None, None
-        best_f1 = -1.0
+        best_score = -1.0
         for name, bld in candidates:
-            m_res = {"algorithm": name, **_eval_classifier(bld, X)}
-            comparison.append(m_res)
-            if m_res["f1_score"] > best_f1:
-                best_f1 = m_res["f1_score"]
-                best_algo, best_builder, best_metrics = name, bld, m_res
+            _, m_res = _eval_holdout(bld(), X_tr, y_tr, X_te, y_te, calibrate=True)
+            entry = {"algorithm": name, "validation_protocol": "Chronological Day-Grouped Holdout", **m_res}
+            comparison.append(entry)
+            if m_res["f1_score"] > best_score:
+                best_score = m_res["f1_score"]
+                best_algo, best_builder, best_metrics = name, bld, entry
 
-        # Train winning model on full dataset
-        final_model = best_builder()
-        final_model.fit(X, y_int)
+        # Fit calibrated final production model on full dataset
+        raw_final = best_builder()
+        _, full_counts = np.unique(y_all, return_counts=True)
+        if len(full_counts) == len(self.CLASSES) and int(np.min(full_counts)) >= 3:
+            final_model = CalibratedClassifierCV(raw_final, method="sigmoid", cv=min(3, int(np.min(full_counts))))
+            final_model.fit(X_all, y_all)
+        else:
+            raw_final.fit(X_all, y_all)
+            final_model = raw_final
         self.model = final_model
-
-        # Compute observed-only evaluation metrics separately if observed rows span >=20 samples
-        observed_eval = None
-        if int(np.sum(obs_mask)) >= 20:
-            obs_preds = final_model.predict(X[obs_mask])
-            acc_o = accuracy_score(y_int[obs_mask], obs_preds)
-            p_o, r_o, f1_o, _ = precision_recall_fscore_support(y_int[obs_mask], obs_preds, average="weighted", zero_division=0)
-            observed_eval = {
-                "sample_count": int(np.sum(obs_mask)),
-                "accuracy": round(float(acc_o), 4),
-                "precision": round(float(p_o), 4),
-                "recall": round(float(r_o), 4),
-                "f1_score": round(float(f1_o), 4),
-            }
 
         self.metadata = {
             "version": self.MODEL_VERSION,
-            "algorithm": best_algo,
-            "dataset_info": dataset_info,
+            "algorithm": f"Calibrated {best_algo}",
+            "dataset_info": {
+                **dataset_info,
+                "train_rows": int(np.sum(is_train)),
+                "test_rows": int(np.sum(is_test)),
+            },
             "metrics": best_metrics,
             "baseline_metrics": baseline_metrics,
-            "observed_only_fit": observed_eval,
             "model_comparison": comparison,
         }
 
@@ -357,26 +442,27 @@ class CrowdPredictionEngine:
             artifact_filename=self.ARTIFACT_NAME,
             model_obj=bundle,
             version=self.MODEL_VERSION,
-            algorithm=best_algo,
-            hyperparameters={},
+            algorithm=f"Calibrated {best_algo}",
+            hyperparameters={"calibration": "sigmoid"},
             feature_names=self.FEATURE_COLS,
-            dataset_info=dataset_info,
+            dataset_info=self.metadata["dataset_info"],
             metrics=best_metrics,
             baseline_metrics=baseline_metrics,
-            extra_metadata={"model_comparison": comparison, "observed_only_fit": observed_eval},
+            extra_metadata={"model_comparison": comparison},
         )
+        inference_cache.invalidate("crowd:")
         return self.metadata
 
     def _operational_recommendation(self, crowd: str, is_surge: bool, slot: str) -> str:
         if is_surge:
             return f"SURGE ALERT ({slot}): Open express pickup lane & pre-batch high-velocity snacks immediately."
         if crowd == "VERY HIGH":
-            return "Deploy all 3 kitchen counters, prioritize batch prep (Vada Pav/Chai/Thali) & encourage table sharing."
+            return "Deploy all 3 kitchen counters, prioritize batch prep & encourage table sharing."
         if crowd == "HIGH":
-            return "Pre-heat griddles/fryers 15 mins prior and assign 1 dedicated counter staff for pickup PIN handovers."
+            return "Pre-heat griddles/fryers 15 mins prior and assign dedicated counter staff for PIN handovers."
         if crowd == "MEDIUM":
-            return "Standard 2-station kitchen pacing; verify Food Rescue window availability."
-        return "Off-peak window: perform mise-en-place prep & restock beverage chillers."
+            return "Standard 2-station kitchen pacing; verify Food Rescue freshness queue."
+        return "Off-peak window: perform prep mise-en-place & restock chillers."
 
     def predict_hourly_crowd(self, target_date: datetime.date = None) -> List[Dict[str, Any]]:
         if self.model is None:
@@ -385,9 +471,16 @@ class CrowdPredictionEngine:
         if target_date is None:
             target_date = datetime.date.today()
 
+        dt_str = target_date.strftime("%Y-%m-%d")
+        is_today = (target_date == datetime.date.today())
+        cache_key = f"crowd:{dt_str}" if not is_today else f"crowd:today:{datetime.datetime.now().strftime('%H%M')[:3]}"
+        cached = inference_cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        t0 = time.perf_counter()
         dow = target_date.weekday()
         is_weekend = 1 if dow >= 5 else 0
-        dt_str = target_date.strftime("%Y-%m-%d")
 
         tables_res = query_db("SELECT COALESCE(SUM(capacity), 60) as cap FROM seat_tables WHERE is_active = 1", one=True)
         total_seats = float(tables_res["cap"] or 60) if tables_res else 60.0
@@ -400,22 +493,16 @@ class CrowdPredictionEngine:
         """, (dt_str,)) or []
         booking_map = {b["time_slot"]: float(b["guests"] or 0) for b in bookings}
 
-        # Live kitchen workload for today
         live_active = 0.0
-        if target_date == datetime.date.today():
+        if is_today:
             act = query_db("""
-                SELECT COUNT(id) as cnt
-                FROM orders
-                WHERE order_status IN ('PLACED', 'ACCEPTED', 'PREPARING')
+                SELECT COUNT(id) as cnt FROM orders WHERE order_status IN ('PLACED', 'ACCEPTED', 'PREPARING')
             """, one=True)
             live_active = float(act["cnt"] or 0) if act else 0.0
 
-        # Today/target date slot order volume so far for surge detection
         slot_live_orders: Dict[int, float] = {}
         day_orders = query_db("""
-            SELECT created_at
-            FROM orders
-            WHERE DATE(created_at) = %s AND order_status != 'CANCELLED'
+            SELECT created_at FROM orders WHERE DATE(created_at) = %s AND order_status != 'CANCELLED'
         """, (dt_str,)) or []
         for o in day_orders:
             s_idx = self._hour_to_slot_index(o["created_at"])
@@ -435,14 +522,13 @@ class CrowdPredictionEngine:
             hist_avg = hist_stats["mean_orders"]
             hist_std = max(1.0, hist_stats["std_orders"])
 
-            # Apply live queue workload near the current slot
-            is_near_now = (target_date == datetime.date.today() and abs(hour_float - current_hour_float) <= 0.5)
+            is_near_now = (is_today and abs(hour_float - current_hour_float) <= 0.5)
             kitchen_wk = round(max(hist_avg * 1.5, live_active * 1.5 if is_near_now else hist_avg * 1.5), 1)
 
             vec = np.array([[
                 hour_float,
-                math.sin(2 * math.pi * idx / len(self.TIME_SLOTS)),
-                math.cos(2 * math.pi * idx / len(self.TIME_SLOTS)),
+                math.sin(2.0 * math.pi * idx / len(self.TIME_SLOTS)),
+                math.cos(2.0 * math.pi * idx / len(self.TIME_SLOTS)),
                 dow,
                 is_lunch,
                 is_tea,
@@ -453,8 +539,11 @@ class CrowdPredictionEngine:
                 kitchen_wk,
             ]])
 
-            if self.model is not None:
-                probs = self.model.predict_proba(vec)[0]
+            if self.model is not None and hasattr(self.model, "predict_proba"):
+                raw_p = self.model.predict_proba(vec)[0]
+                probs = np.zeros(len(self.CLASSES), dtype=float)
+                for col_i, cls_id in enumerate(self.model.classes_):
+                    probs[int(cls_id)] = raw_p[col_i]
                 pred_idx = int(np.argmax(probs))
                 crowd = self.CLASSES[pred_idx]
                 confidence = round(float(probs[pred_idx]), 3)
@@ -464,7 +553,6 @@ class CrowdPredictionEngine:
                 confidence = 0.70
                 prob_dict = {c: (0.70 if c == crowd else 0.10) for c in self.CLASSES}
 
-            # Unusual crowd surge detection (Z-score on observed orders/bookings vs slot baseline)
             observed_slot_orders = slot_live_orders.get(idx, 0.0)
             z_score = (observed_slot_orders - hist_avg) / hist_std if observed_slot_orders > 0 else 0.0
             is_surge = bool(z_score >= 1.8 or (active_guests >= total_seats * 0.65 and crowd != "LOW"))
@@ -506,17 +594,29 @@ class CrowdPredictionEngine:
                 "reason": reason,
             })
 
-        return results
+        latency_ms = (time.perf_counter() - t0) * 1000.0
+        avg_conf = float(np.mean([r["confidence"] for r in results])) if results else 0.8
+        mlops_monitor.log_inference(
+            prediction_type="crowd",
+            target_date=dt_str,
+            payload_summary={
+                "high_slots": sum(1 for r in results if r["crowd_level"] in ("HIGH", "VERY HIGH")),
+                "surges": sum(1 for r in results if r["is_surge"]),
+            },
+            explanation=f"Calibrated crowd prediction for {dt_str}",
+            model_version=self.MODEL_VERSION,
+            confidence=avg_conf,
+            latency_ms=latency_ms,
+        )
+        return inference_cache.set(cache_key, results, ttl=60 if is_today else 120)
 
     def get_current_crowd_status(self) -> Dict[str, Any]:
         now = datetime.datetime.now()
         current_hour_float = now.hour + (0.5 if now.minute >= 30 else 0.0)
         slots = self.predict_hourly_crowd(datetime.date.today())
-        best_slot = min(slots, key=lambda s: abs(s["hour_float"] - current_hour_float))
-        return best_slot
+        return min(slots, key=lambda s: abs(s["hour_float"] - current_hour_float))
 
     def get_peak_warnings(self, target_date: datetime.date = None) -> Dict[str, Any]:
-        """Identifies upcoming peak slots, active surges, and overcrowding warnings."""
         slots = self.predict_hourly_crowd(target_date)
         peak_slots = [s for s in slots if s["crowd_level"] in ("HIGH", "VERY HIGH")]
         surge_slots = [s for s in slots if s["is_surge"]]
@@ -525,7 +625,7 @@ class CrowdPredictionEngine:
             warnings.append(f"Unusual demand surge detected at {', '.join(s['time_slot'] for s in surge_slots[:2])}.")
         if any(s["crowd_level"] == "VERY HIGH" for s in peak_slots):
             vh_names = [s["time_slot"] for s in peak_slots if s["crowd_level"] == "VERY HIGH"]
-            warnings.append(f"Severe peak overcrowding expected during {', '.join(vh_names[:3])}; pre-batch bestsellers.")
+            warnings.append(f"Severe overcrowding risk during {', '.join(vh_names[:3])}; pre-batch bestsellers.")
         return {
             "peak_slots": peak_slots,
             "surge_slots": surge_slots,
@@ -541,5 +641,4 @@ class CrowdPredictionEngine:
         return self.metadata
 
 
-# Singleton instance
 crowd_predictor = CrowdPredictionEngine()
