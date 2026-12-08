@@ -71,16 +71,24 @@
   <div class="row g-4 mb-4">
     <div class="col-lg-6">
       <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
-        <div class="d-flex justify-content-between align-items-center mb-3">
+        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
           <div>
-            <h5 class="fw-bold mb-0">Actual vs. Predicted Daily Demand</h5>
-            <small class="text-muted">Recent operating days comparison across all dishes</small>
+            <h5 class="fw-bold mb-0">Actual vs. Predicted Demand & Forecast Error</h5>
+            <small class="text-muted">Chronological operating days (Actual, Forecasted & |Error|)</small>
           </div>
-          <span class="badge bg-light text-dark border">Model Validation</span>
+          {% set dq = demand_meta.get('dataset_info', {}).get('data_quality', {}) %}
+          <span class="badge {% if dq.get('has_sufficient_real_history') %}bg-success-subtle text-success border border-success{% else %}bg-warning-subtle text-dark border border-warning{% endif %}">
+            {{ dq.get('sufficiency_status', 'LIMITED_REAL_HISTORY') }} ({{ dq.get('distinct_real_days', 0) }}d)
+          </span>
         </div>
-        <div style="height: 260px; position: relative;">
+        <div style="height: 250px; position: relative;">
           <canvas id="actual-vs-pred-chart"></canvas>
         </div>
+        {% if dq.get('sufficiency_message') %}
+          <div class="small text-muted mt-2">
+            <i class="fa-solid fa-database me-1"></i> {{ dq.sufficiency_message }} (Missing dropped: {{ dq.get('missing_value_rows_dropped', 0) }}, Duplicates merged: {{ dq.get('duplicate_order_lines_merged', 0) }}, Invalid/Future TS: {{ dq.get('invalid_or_future_timestamps_dropped', 0) }})
+          </div>
+        {% endif %}
       </div>
     </div>
 
@@ -119,6 +127,7 @@
             <thead class="table-light sticky-top">
               <tr>
                 <th>Food Item</th>
+                <th>Tier</th>
                 <th>Stock</th>
                 <th>Forecast [Low–High]</th>
                 <th>Prep Action</th>
@@ -132,6 +141,9 @@
                   <td>
                     <div class="fw-bold">{{ p.food_name }}</div>
                     <div class="text-muted" style="font-size: 0.72rem;">Est. ₹{{ "%.0f"|format(p.expected_revenue) }}</div>
+                  </td>
+                  <td>
+                    <span class="badge {% if p.demand_tier == 'HIGH' %}bg-danger{% elif p.demand_tier == 'LOW' %}bg-secondary{% else %}bg-info text-dark{% endif %}">{{ p.demand_tier }}</span>
                   </td>
                   <td>
                     <span class="badge {% if p.current_stock < p.predicted_demand %}bg-danger-subtle text-danger{% else %}bg-light text-dark border{% endif %}">
@@ -187,8 +199,9 @@
                   <div class="fw-bold small">
                     {{ slot.time_slot }}
                     {% if slot.is_surge %}<span class="badge bg-danger ms-1">SURGE</span>{% endif %}
+                    {% if slot.is_overloaded %}<span class="badge bg-dark ms-1">OVERLOADED</span>{% endif %}
                   </div>
-                  <div class="text-muted" style="font-size: 0.74rem;">Wait: {{ slot.estimated_wait }} • Conf: {{ (slot.confidence * 100)|int }}%</div>
+                  <div class="text-muted" style="font-size: 0.74rem;">Wait: ~<b>{{ slot.expected_wait_mins }}m</b> ({{ slot.estimated_wait }}) • Conf: {{ (slot.confidence * 100)|int }}%</div>
                 </div>
                 <span class="badge bg-{{ slot.badge_class }} rounded-pill px-2 py-1">
                   {{ slot.crowd_level }} ({{ slot.occupancy_pct }}%)
@@ -197,6 +210,93 @@
               <div class="text-secondary mt-1" style="font-size: 0.72rem;">{{ slot.operational_action }}</div>
             </div>
           {% endfor %}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Row 2B: Chronological Model Comparison, Feature Ablation & Per-Item Backtest Error -->
+  <div class="row g-4 mb-4">
+    <div class="col-lg-6">
+      <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <div>
+            <h5 class="fw-bold mb-0">Demand Model Comparison & Feature Evaluation</h5>
+            <small class="text-muted">Evaluated on identical held-out chronological Test dates ({{ demand_meta.get('dataset_info', {}).get('test_days', 0) }}d / {{ demand_meta.get('dataset_info', {}).get('test_samples', 0) }} samples)</small>
+          </div>
+          <span class="badge bg-primary">SHAP: {{ 'Active' if demand_meta.get('shap_enabled') else 'Perm. Imp.' }}</span>
+        </div>
+        <div class="table-responsive mb-3">
+          <table class="table table-sm align-middle small mb-0">
+            <thead class="table-light">
+              <tr><th>Algorithm</th><th>MAE</th><th>RMSE</th><th>R²</th><th>WAPE</th></tr>
+            </thead>
+            <tbody>
+              {% if demand_meta.get('baseline_metrics') %}
+                {% set bm = demand_meta.baseline_metrics %}
+                <tr class="table-secondary">
+                  <td><b>{{ bm.algorithm }}</b></td>
+                  <td>{{ bm.mae }}</td><td>{{ bm.rmse }}</td><td>{{ bm.r2 }}</td><td>{{ bm.wape }}%</td>
+                </tr>
+              {% endif %}
+              {% for mc in demand_meta.get('model_comparison', []) %}
+                <tr {% if mc.algorithm == demand_meta.get('algorithm') %}class="table-primary fw-semibold"{% endif %}>
+                  <td>{{ mc.algorithm }}</td>
+                  <td>{{ mc.mae }}</td><td>{{ mc.rmse }}</td><td>{{ mc.r2 }}</td><td>{{ mc.wape }}%</td>
+                </tr>
+              {% endfor %}
+              {% for sm in demand_meta.get('skipped_models', []) %}
+                <tr class="text-muted">
+                  <td>{{ sm.algorithm }} <small>({{ sm.reason }})</small></td>
+                  <td colspan="4">—</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% if demand_meta.get('feature_evaluation') %}
+          <div class="small fw-semibold mb-1">Feature Group Ablation (Held-Out Test):</div>
+          <div class="d-flex flex-column gap-1 small">
+            {% for fg in demand_meta.feature_evaluation %}
+              <div class="d-flex justify-content-between bg-light px-2 py-1 rounded border">
+                <span>{{ fg.feature_group }} ({{ fg.num_features }})</span>
+                <span>MAE: <b>{{ fg.mae }}</b> • R²: <b>{{ fg.r2 }}</b> • WAPE: <b>{{ fg.wape }}%</b></span>
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="col-lg-6">
+      <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <div>
+            <h5 class="fw-bold mb-0">Per-Food-Item Backtest Error & Demand Segmentation</h5>
+            <small class="text-muted">Individual dish MAE/WAPE on held-out Test + High vs Low demand dishes</small>
+          </div>
+          {% if prep_plan %}
+            <span class="badge bg-danger-subtle text-danger border">High: {{ prep_plan.high_demand_dishes|length }} • Low: {{ prep_plan.low_demand_dishes|length }}</span>
+          {% endif %}
+        </div>
+        <div class="table-responsive" style="max-height: 290px; overflow-y: auto;">
+          <table class="table table-sm table-hover align-middle small mb-0">
+            <thead class="table-light sticky-top">
+              <tr><th>Dish</th><th>Actual</th><th>Pred</th><th>MAE</th><th>RMSE</th><th>WAPE</th></tr>
+            </thead>
+            <tbody>
+              {% for it in demand_meta.get('per_item_evaluation', [])[:15] %}
+                <tr>
+                  <td class="fw-semibold">{{ it.food_name }}</td>
+                  <td>{{ it.actual_total }}</td>
+                  <td>{{ it.predicted_total }}</td>
+                  <td>{{ it.mae }}</td>
+                  <td>{{ it.rmse }}</td>
+                  <td>{{ it.wape }}%</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>
@@ -226,10 +326,13 @@
           <div class="col-4">
             <div class="p-2 bg-light rounded-3 border">
               <div class="text-muted" style="font-size: 0.7rem;">Prep MAE</div>
-              <div class="fw-bold fs-5">{{ queue_status.actual_vs_predicted_mae or 'N/A' }}</div>
+              <div class="fw-bold fs-5">{{ queue_status.actual_vs_predicted_mae or (wait_meta.get('metrics', {}).get('mae') ~ 'm*') }}</div>
             </div>
           </div>
         </div>
+        {% if queue_status.is_overloaded %}
+          <div class="alert alert-danger py-1 px-2 small mb-2"><b>Overload Risk:</b> Kitchen queue exceeds optimal turnaround capacity.</div>
+        {% endif %}
         <div class="small text-muted mb-2"><b>Rebalance Advice:</b> {{ queue_status.recommendation }}</div>
         {% if queue_status.workload_by_category %}
           <div class="small fw-semibold mb-1">Active Station Queue:</div>
@@ -285,6 +388,77 @@
             <li>{{ rec }}</li>
           {% endfor %}
         </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Row 3B: Crowd Label Audit, Crowd & Wait Model Comparison & Advisory Staffing -->
+  {% set la = crowd_meta.get('dataset_info', {}).get('label_audit', {}) %}
+  <div class="row g-4 mb-4">
+    <div class="col-lg-6">
+      <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
+        <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-1">
+          <h5 class="fw-bold mb-0">Crowd Classification Comparison & Label Audit</h5>
+          <span class="badge {% if la.get('are_labels_rule_generated', True) %}bg-warning text-dark{% else %}bg-success{% endif %}">
+            Indep. Audits: {{ la.get('independent_observations_count', 0) }} ({{ la.get('independent_coverage_pct', 0) }}%)
+          </span>
+        </div>
+        {% if la.get('proxy_rule_circularity_warning') %}
+          <div class="small text-muted mb-2"><i class="fa-solid fa-circle-info me-1"></i> {{ la.proxy_rule_circularity_warning }}</div>
+        {% endif %}
+        <div class="table-responsive mb-2">
+          <table class="table table-sm align-middle small mb-0">
+            <thead class="table-light"><tr><th>Classifier</th><th>Acc</th><th>Prec</th><th>Rec</th><th>W-F1</th><th>Macro-F1</th></tr></thead>
+            <tbody>
+              {% if crowd_meta.get('baseline_metrics') %}
+                {% set cb = crowd_meta.baseline_metrics %}
+                <tr class="table-secondary"><td><b>{{ cb.algorithm }}</b></td><td>{{ cb.accuracy }}</td><td>{{ cb.precision }}</td><td>{{ cb.recall }}</td><td>{{ cb.f1_score }}</td><td>{{ cb.macro_f1 }}</td></tr>
+              {% endif %}
+              {% for cm in crowd_meta.get('model_comparison', []) %}
+                <tr {% if cm.algorithm in crowd_meta.get('algorithm', '') %}class="table-primary fw-semibold"{% endif %}>
+                  <td>{{ cm.algorithm }}</td><td>{{ cm.accuracy }}</td><td>{{ cm.precision }}</td><td>{{ cm.recall }}</td><td>{{ cm.f1_score }}</td><td>{{ cm.macro_f1 }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% if crowd_meta.get('advance_forecast_metrics') %}
+          {% set af = crowd_meta.advance_forecast_metrics %}
+          <div class="small text-muted">Pre-Service Advance Check (no live slot orders): Acc=<b>{{ af.accuracy }}</b>, W-F1=<b>{{ af.f1_score }}</b>, Macro-F1=<b>{{ af.macro_f1 }}</b></div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="col-lg-6">
+      <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
+        <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-1">
+          <h5 class="fw-bold mb-0">Waiting-Time Regression & Advisory Staffing</h5>
+          <span class="badge bg-info text-dark">Advisory Only</span>
+        </div>
+        <div class="table-responsive mb-2">
+          <table class="table table-sm align-middle small mb-0">
+            <thead class="table-light"><tr><th>Wait Regressor</th><th>MAE (m)</th><th>RMSE (m)</th><th>R²</th></tr></thead>
+            <tbody>
+              {% if wait_meta.get('baseline_metrics') %}
+                {% set wb = wait_meta.baseline_metrics %}
+                <tr class="table-secondary"><td><b>{{ wb.algorithm }}</b></td><td>{{ wb.mae }}</td><td>{{ wb.rmse }}</td><td>{{ wb.r2 }}</td></tr>
+              {% endif %}
+              {% for wm in wait_meta.get('model_comparison', []) %}
+                <tr {% if wm.algorithm == wait_meta.get('algorithm') %}class="table-primary fw-semibold"{% endif %}>
+                  <td>{{ wm.algorithm }}</td><td>{{ wm.mae }}</td><td>{{ wm.rmse }}</td><td>{{ wm.r2 }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% if staffing_advisory and staffing_advisory.recommendations %}
+          <div class="small fw-semibold mb-1">Advisory Staffing Actions:</div>
+          {% for sr in staffing_advisory.recommendations %}
+            <div class="p-2 bg-light rounded border small mb-1">
+              <span class="badge bg-{{ sr.badge }} me-1">{{ sr.priority }}</span> <b>{{ sr.window }}</b> → {{ sr.recommended_counters }}: {{ sr.action }}
+            </div>
+          {% endfor %}
+        {% endif %}
       </div>
     </div>
   </div>
@@ -578,6 +752,15 @@ document.addEventListener('DOMContentLoaded', () => {
             data: [{% for row in actual_vs_pred %}{{ row.predicted_units }},{% endfor %}],
             backgroundColor: '#3B82F6',
             borderRadius: 6
+          },
+          {
+            label: '|Forecast Error| (Units)',
+            type: 'line',
+            data: [{% for row in actual_vs_pred %}{{ row.abs_error }},{% endfor %}],
+            borderColor: '#F59E0B',
+            backgroundColor: '#F59E0B',
+            tension: 0.3,
+            borderWidth: 2
           }
         ]
       },

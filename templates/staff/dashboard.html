@@ -18,7 +18,13 @@
     <div class="d-flex gap-2 flex-wrap">
       <span class="badge bg-{{ queue_status.badge_class }} rounded-pill px-3 py-2 fs-6">
         Queue: <b>{{ queue_status.congestion_level }}</b> (~{{ queue_status.est_queue_wait_mins }}m)
+        {% if queue_status.is_overloaded %}<span class="ms-1 badge bg-dark">OVERLOAD</span>{% endif %}
       </span>
+      {% if crowd_now %}
+        <span class="badge bg-{{ crowd_now.badge_class }} rounded-pill px-3 py-2 fs-6">
+          Crowd: <b>{{ crowd_now.crowd_level }}</b> (~{{ crowd_now.expected_wait_mins }}m wait)
+        </span>
+      {% endif %}
       <span class="badge bg-primary rounded-pill px-3 py-2 fs-6">
         Placed: <b>{{ placed_count }}</b>
       </span>
@@ -30,6 +36,24 @@
       </span>
     </div>
   </div>
+
+  <!-- Advisory Workload & Staffing Guidance (Read-only, preserves manual staff scheduling) -->
+  {% if queue_status.recommendation or (staffing_advisory and staffing_advisory.recommendations) %}
+    <div class="card border-0 shadow-sm rounded-4 p-3 bg-white mb-4" style="border-left: 5px solid #0ea5e9 !important;">
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div class="small">
+          <span class="badge bg-info text-dark me-1">Advisory Kitchen & Staffing Guidance</span>
+          <b>Queue Advice:</b> {{ queue_status.recommendation }}
+          {% if staffing_advisory and staffing_advisory.recommendations %}
+            • <b>Counters:</b> {{ staffing_advisory.recommendations[0].recommended_counters }} ({{ staffing_advisory.recommendations[0].action }})
+          {% endif %}
+        </div>
+        {% if peak_warnings and peak_warnings.warnings %}
+          <span class="badge bg-danger-subtle text-danger border border-danger small">{{ peak_warnings.warnings[0] }}</span>
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
 
   <!-- Staff Food Safety Confirmation Gate for Food Rescue Offers -->
   {% if pending_safety_offers %}
@@ -59,6 +83,42 @@
                 </button>
                 <button type="submit" name="action" value="discard" class="btn btn-outline-danger btn-sm rounded-pill px-3">
                   Discard (Unsafe)
+                </button>
+              </form>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  {% endif %}
+
+  <!-- AI Proactive Surplus Conversion Alerts -->
+  {% if proactive_surplus %}
+    <div class="card border-warning border-2 shadow-sm rounded-4 p-4 bg-white mb-4">
+      <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <div>
+          <span class="badge bg-warning text-dark rounded-pill px-3 py-1 fw-bold"><i class="fa-solid fa-wand-magic-sparkles me-1"></i> AI Proactive Surplus Prevention</span>
+          <h5 class="fw-bold mb-0 mt-1">High-Stock Dishes At Risk of End-of-Day Spoilage</h5>
+          <small class="text-muted">Review remaining stock vs predicted demand; confirm freshness to publish a 10% OFF Food Rescue offer</small>
+        </div>
+      </div>
+      <div class="row g-3">
+        {% for ps in proactive_surplus %}
+          <div class="col-md-6">
+            <div class="p-3 bg-light rounded-4 border">
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <div class="fw-bold">{{ ps.food_name }}</div>
+                <span class="badge bg-info text-dark">Claim Prob: {{ (ps.predicted_claim_prob * 100)|int }}%</span>
+              </div>
+              <div class="small text-muted mb-2">
+                Stock: <b>{{ ps.current_stock }}</b> • Pred. Remaining Demand: <b>{{ ps.predicted_remaining_demand }}</b> • Suggested Rescue Qty: <b>{{ ps.suggested_surplus_units }}</b> • Window: {{ ps.recommended_window_minutes }}m
+              </div>
+              <form action="{{ url_for('staff.create_proactive_surplus') }}" method="POST" class="d-flex gap-2 flex-wrap align-items-center">
+                <input type="hidden" name="food_id" value="{{ ps.food_id }}">
+                <input type="number" name="quantity" value="{{ ps.suggested_surplus_units }}" min="1" max="{{ ps.current_stock }}" class="form-control form-control-sm" style="width: 78px;" title="Units to publish">
+                <input type="text" name="safety_notes" class="form-control form-control-sm flex-grow-1" placeholder="Freshness/temp verification note">
+                <button type="submit" class="btn btn-warning btn-sm rounded-pill px-3 fw-bold">
+                  <i class="fa-solid fa-bolt me-1"></i> Confirm Fresh & Publish Surplus Offer
                 </button>
               </form>
             </div>

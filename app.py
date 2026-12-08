@@ -75,19 +75,22 @@ def create_app():
             if not _check_rate_limit(f"api:{ip}", getattr(Config, 'RATE_LIMIT_API_MAX', 120), win):
                 return jsonify({"error": "API rate limit exceeded. Please slow down."}), 429
 
-        # 2. CSRF protection on authenticated browser POST requests
+        # 2. CSRF protection on browser POST requests (including pre-session HTML forms)
         if request.method == 'POST' and getattr(Config, 'CSRF_ENABLED', True):
             sess_tok = session.get('_csrf_token')
-            if sess_tok:
+            is_api_or_json = request.path.startswith('/api/') or request.is_json
+            if sess_tok or not is_api_or_json:
                 req_tok = (
                     request.form.get('csrf_token')
                     or request.headers.get('X-CSRFToken')
                     or ((request.get_json(silent=True) or {}).get('csrf_token') if request.is_json else None)
                 )
-                if not req_tok or not secrets.compare_digest(str(sess_tok), str(req_tok)):
-                    if request.path.startswith('/api/') or request.is_json:
+                if not sess_tok or not req_tok or not secrets.compare_digest(str(sess_tok), str(req_tok)):
+                    if is_api_or_json:
                         return jsonify({"success": False, "error": "Invalid or missing CSRF token"}), 403
                     abort(403)
+        elif request.method == 'GET':
+            _get_or_create_csrf_token()
         return None
 
     # Context Processors & Global Filters

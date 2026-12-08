@@ -1,10 +1,19 @@
 import os
 import datetime
-from typing import Dict, List, Any
+from typing import Dict, List, Any, Tuple
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import RandomForestRegressor, GradientBoostingRegressor
+from sklearn.ensemble import RandomForestRegressor, GradientBoostingRegressor, HistGradientBoostingRegressor
+from sklearn.linear_model import Ridge
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+
+try:
+    from xgboost import XGBRegressor
+    HAS_XGB = True
+except ImportError:
+    HAS_XGB = False
 
 from config import Config
 from database.db import query_db
@@ -13,13 +22,14 @@ from ai.model_registry import model_registry
 
 class PrepTimePredictionEngine:
     """
-    MealPe 2.0 Kitchen Preparation Time & Queue Intelligence Engine:
-    - Estimates prep duration + pickup uncertainty intervals [eta_low, eta_high]
-    - Evaluates MAE, RMSE & pickup ETA error on held-out test slice
-    - Detects early kitchen delay risks on active in-progress orders (preserving FIFO fairness)
+    MealPe 2.0 Kitchen Preparation Time & Queue Waiting-Time Intelligence Engine:
+    - Separates observed order durations (actual_prep_minutes) from queueing-formula calibration
+    - Compares Legacy Heuristic, Ridge, RandomForest, GradientBoosting, HistGradientBoosting (+ XGBoost)
+    - Estimates waiting time in minutes + uncertainty bounds [eta_low_mins, eta_high_mins]
+    - Surfaces overloaded queue status, actual vs predicted wait comparisons & advisory staffing notes
     """
 
-    MODEL_VERSION = "3.0.0"
+    MODEL_VERSION = "3.1.0"
     ARTIFACT_NAME = "prep_time_model.pkl"
     FEATURE_COLS = [
         "max_item_prep",
@@ -30,6 +40,11 @@ class PrepTimePredictionEngine:
         "active_kitchen_portions",
         "hour_float",
         "is_peak_hour",
+        "day_of_week",
+        "is_weekend",
+        "is_college_event",
+        "advance_bookings",
+        "observed_queue_length",
     ]
 
     def __init__(self):
@@ -68,6 +83,39 @@ class PrepTimePredictionEngine:
         est = parallel_batch + portion_overhead + queue_wait + Config.BASE_PREP_BUFFER + peak_buffer
         return float(max(4.0, min(est, 45.0)))
 
+    def _fetch_context_signals(self, dt_val: datetime.date, hour_float: float) -> Tuple[int, float, float]:
+        """Fetches calendar event flag, confirmed bookings & latest observed queue length safely."""
+        dt_str = dt_val.strftime("%Y-%m-%d")
+        is_evt = 0
+        try:
+            ev = query_db("SELECT event_type FROM calendar_events WHERE event_date = %s", (dt_str,), one=True)
+            if ev and str(ev.get("event_type") or "").upper() in ("EXAM", "FEST", "EVENT", "WORKSHOP"):
+                is_evt = 1
+        except Exception:
+            pass
+
+        adv_bk = 0.0
+        try:
+            bk = query_db(
+                "SELECT COALESCE(SUM(guests_count), 0) as g FROM seat_bookings WHERE booking_date = %s AND status = 'CONFIRMED'",
+                (dt_str,),
+                one=True,
+            )
+            adv_bk = float(bk["g"] or 0) if bk else 0.0
+        except Exception:
+            pass
+
+        obs_q = -1.0
+        try:
+            ob = query_db("SELECT observed_at, observed_queue_length FROM crowd_observations ORDER BY observed_at DESC LIMIT 1", one=True)
+            if ob:
+                ob_dt = ob["observed_at"].strftime("%Y-%m-%d") if hasattr(ob["observed_at"], "strftime") else str(ob["observed_at"])[:10]
+                if ob_dt == dt_str:
+                    obs_q = float(ob.get("observed_queue_length") or 0)
+        except Exception:
+            pass
+        return is_evt, adv_bk, obs_q
+
     def train_model(self) -> Dict[str, Any]:
         observed = query_db("""
             SELECT o.id, o.estimated_prep_time, o.actual_prep_minutes, o.created_at,
@@ -89,15 +137,24 @@ class PrepTimePredictionEngine:
             dt_obj = dt_raw if hasattr(dt_raw, "hour") else datetime.datetime.strptime(str(dt_raw).split(".")[0], "%Y-%m-%d %H:%M:%S")
             hr = dt_obj.hour + (0.5 if dt_obj.minute >= 30 else 0.0)
             is_peak = 1 if (12.0 <= hr < 14.0 or 16.5 <= hr <= 18.0) else 0
+            dow = dt_obj.weekday()
+            is_wknd = 1 if dow >= 5 else 0
+            is_evt, adv_bk, obs_q = self._fetch_context_signals(dt_obj.date(), hr)
+            act_ord = 3 if is_peak else 1
             rows.append({
                 "max_item_prep": float(r["max_prep"] or 8),
                 "sum_item_prep": float(r["sum_prep"] or 8),
                 "total_portions": int(r["total_portions"] or 1),
                 "distinct_items": int(r["distinct_items"] or 1),
-                "active_orders_count": 3 if is_peak else 1,
+                "active_orders_count": act_ord,
                 "active_kitchen_portions": 6 if is_peak else 2,
                 "hour_float": hr,
                 "is_peak_hour": is_peak,
+                "day_of_week": dow,
+                "is_weekend": is_wknd,
+                "is_college_event": is_evt,
+                "advance_bookings": adv_bk,
+                "observed_queue_length": obs_q if obs_q >= 0 else float(act_ord * 1.1),
                 "target_minutes": float(r["actual_prep_minutes"]),
                 "is_observed": 1,
             })
@@ -116,8 +173,14 @@ class PrepTimePredictionEngine:
                 act_port = int(act_ord * rng.uniform(1.2, 2.4))
                 hr = float(rng.choice([8.5, 9.5, 11.0, 12.5, 13.0, 13.5, 15.0, 17.0, 18.5]))
                 is_peak = 1 if (12.0 <= hr < 14.0 or 16.5 <= hr <= 18.0) else 0
+                dow = int(rng.integers(0, 7))
+                is_wknd = 1 if dow >= 5 else 0
+                is_evt = int(rng.random() < 0.15)
+                adv_bk = float(rng.integers(0, 35)) if not is_wknd else float(rng.integers(0, 10))
+                obs_q = round(act_ord * float(rng.uniform(0.8, 1.3)), 1)
                 base_val = self._queueing_formula(max_p, sum_p, portions, distinct, act_ord, act_port, is_peak)
-                noisy_val = float(max(4.0, min(45.0, base_val + rng.normal(0, 1.1))))
+                ctx_adj = (0.8 if is_evt else 0.0) + (adv_bk * 0.03)
+                noisy_val = float(max(4.0, min(45.0, base_val + ctx_adj + rng.normal(0, 1.0))))
                 rows.append({
                     "max_item_prep": max_p,
                     "sum_item_prep": round(sum_p, 2),
@@ -127,6 +190,11 @@ class PrepTimePredictionEngine:
                     "active_kitchen_portions": act_port,
                     "hour_float": hr,
                     "is_peak_hour": is_peak,
+                    "day_of_week": dow,
+                    "is_weekend": is_wknd,
+                    "is_college_event": is_evt,
+                    "advance_bookings": adv_bk,
+                    "observed_queue_length": obs_q,
                     "target_minutes": round(noisy_val, 2),
                     "is_observed": 0,
                 })
@@ -138,50 +206,76 @@ class PrepTimePredictionEngine:
         X_tr, X_te = X[:split], X[split:]
         y_tr, y_te = y[:split], y[split:]
 
+        # Baseline: Legacy simple heuristic
         base_preds = np.clip(X_te[:, 0] + ((X_te[:, 4] / 3.0) * 3.5).astype(int) + 3.0, 5.0, 45.0)
         baseline_mae = round(float(mean_absolute_error(y_te, base_preds)), 3)
         baseline_rmse = round(float(np.sqrt(mean_squared_error(y_te, base_preds))), 3)
+        baseline_r2 = round(float(r2_score(y_te, base_preds)), 4) if len(y_te) >= 2 else 0.0
+        baseline_metrics = {"algorithm": "Legacy Queue Heuristic", "mae": baseline_mae, "rmse": baseline_rmse, "r2": baseline_r2}
 
-        gb = GradientBoostingRegressor(n_estimators=120, learning_rate=0.07, max_depth=3, random_state=42)
-        gb.fit(X_tr, y_tr)
-        gb_pred = gb.predict(X_te)
-        gb_mae = round(float(mean_absolute_error(y_te, gb_pred)), 3)
-        gb_rmse = round(float(np.sqrt(mean_squared_error(y_te, gb_pred))), 3)
-        gb_r2 = round(float(r2_score(y_te, gb_pred)), 4)
-
-        rf = RandomForestRegressor(n_estimators=120, max_depth=8, random_state=42)
-        rf.fit(X_tr, y_tr)
-        rf_pred = rf.predict(X_te)
-        rf_mae = round(float(mean_absolute_error(y_te, rf_pred)), 3)
-        rf_rmse = round(float(np.sqrt(mean_squared_error(y_te, rf_pred))), 3)
-        rf_r2 = round(float(r2_score(y_te, rf_pred)), 4)
-
-        if gb_mae <= rf_mae:
-            win_name = "GradientBoostingRegressor"
-            win_metrics = {"algorithm": win_name, "mae": gb_mae, "rmse": gb_rmse, "r2": gb_r2}
-            win_resid_std = round(float(np.std(y_te - gb_pred)), 2)
-            prod_model = GradientBoostingRegressor(n_estimators=120, learning_rate=0.07, max_depth=3, random_state=42)
+        candidates = [
+            ("RidgeRegressor", lambda: Pipeline([("scaler", StandardScaler()), ("ridge", Ridge(alpha=5.0))])),
+            ("RandomForestRegressor", lambda: RandomForestRegressor(n_estimators=140, max_depth=8, min_samples_leaf=2, random_state=42)),
+            ("GradientBoostingRegressor", lambda: GradientBoostingRegressor(n_estimators=120, learning_rate=0.07, max_depth=3, random_state=42)),
+            ("HistGradientBoostingRegressor", lambda: HistGradientBoostingRegressor(max_iter=120, learning_rate=0.07, max_depth=4, l2_regularization=2.0, random_state=42)),
+        ]
+        skipped_models = []
+        if HAS_XGB:
+            candidates.append(("XGBRegressor", lambda: XGBRegressor(n_estimators=120, learning_rate=0.07, max_depth=3, verbosity=0, random_state=42)))
         else:
-            win_name = "RandomForestRegressor"
-            win_metrics = {"algorithm": win_name, "mae": rf_mae, "rmse": rf_rmse, "r2": rf_r2}
-            win_resid_std = round(float(np.std(y_te - rf_pred)), 2)
-            prod_model = RandomForestRegressor(n_estimators=120, max_depth=8, random_state=42)
+            skipped_models.append({"algorithm": "XGBRegressor", "reason": "xgboost package not installed"})
 
+        comparison = []
+        best_name, best_builder, best_metrics, best_pred = None, None, None, None
+        best_mae = float("inf")
+        for name, bld in candidates:
+            m = bld()
+            m.fit(X_tr, y_tr)
+            p = np.clip(m.predict(X_te), 3.0, 55.0)
+            m_mae = round(float(mean_absolute_error(y_te, p)), 3)
+            m_rmse = round(float(np.sqrt(mean_squared_error(y_te, p))), 3)
+            m_r2 = round(float(r2_score(y_te, p)), 4) if len(y_te) >= 2 else 0.0
+            entry = {"algorithm": name, "mae": m_mae, "rmse": m_rmse, "r2": m_r2}
+            comparison.append(entry)
+            if m_mae < best_mae:
+                best_mae = m_mae
+                best_name, best_builder, best_metrics, best_pred = name, bld, entry, p
+
+        assert best_builder is not None
+        win_resid_std = round(float(np.std(y_te - best_pred)), 2)
+        prod_model = best_builder()
         prod_model.fit(X, y)
         self.model = prod_model
+
+        test_sample_rows = [
+            {
+                "index": i + 1,
+                "actual_mins": round(float(y_te[i]), 1),
+                "predicted_mins": round(float(best_pred[i]), 1),
+                "error": round(float(y_te[i] - best_pred[i]), 1),
+                "is_observed": int(df["is_observed"].values[split + i]),
+            }
+            for i in range(min(10, len(y_te)))
+        ]
+
         dataset_info = {
             "source": "observed_prep_durations" if not needs_calibration else "hybrid_observed_plus_queue_calibration",
             "observed_completed_orders": obs_count,
+            "has_sufficient_observed_prep_data": obs_count >= 40,
             "total_training_rows": len(df),
+            "train_rows": split,
+            "test_rows": len(df) - split,
         }
-        baseline_metrics = {"algorithm": "Legacy Queue Heuristic", "mae": baseline_mae, "rmse": baseline_rmse}
 
         self.metadata = {
             "version": self.MODEL_VERSION,
-            "algorithm": win_name,
+            "algorithm": best_name,
             "dataset_info": dataset_info,
-            "metrics": win_metrics,
+            "metrics": best_metrics,
             "baseline_metrics": baseline_metrics,
+            "model_comparison": comparison,
+            "skipped_models": skipped_models,
+            "test_sample_rows": test_sample_rows,
             "residual_std": win_resid_std,
         }
         model_registry.register_model(
@@ -189,12 +283,17 @@ class PrepTimePredictionEngine:
             artifact_filename=self.ARTIFACT_NAME,
             model_obj={"version": self.MODEL_VERSION, "model": prod_model, "metadata": self.metadata},
             version=self.MODEL_VERSION,
-            algorithm=win_name,
+            algorithm=best_name,
             hyperparameters={},
             feature_names=self.FEATURE_COLS,
             dataset_info=dataset_info,
-            metrics=win_metrics,
+            metrics=best_metrics,
             baseline_metrics=baseline_metrics,
+            extra_metadata={
+                "model_comparison": comparison,
+                "skipped_models": skipped_models,
+                "test_sample_rows": test_sample_rows,
+            },
         )
         return self.metadata
 
@@ -243,9 +342,17 @@ class PrepTimePredictionEngine:
 
         hr = now.hour + (0.5 if now.minute >= 30 else 0.0)
         is_peak = 1 if (12.0 <= hr < 14.0 or 16.5 <= hr <= 18.0) else 0
+        dow = now.weekday()
+        is_wknd = 1 if dow >= 5 else 0
+        is_evt, adv_bk, obs_q = self._fetch_context_signals(now.date(), hr)
+        q_len = obs_q if obs_q >= 0 else float(active_orders * 1.1)
 
         if self.model is not None:
-            vec = np.array([[max_prep, sum_prep, total_portions, distinct_items, active_orders, active_portions, hr, is_peak]])
+            vec = np.array([[
+                max_prep, sum_prep, total_portions, distinct_items,
+                active_orders, active_portions, hr, is_peak,
+                dow, is_wknd, is_evt, adv_bk, q_len,
+            ]])
             raw_est = float(self.model.predict(vec)[0])
         else:
             raw_est = self._queueing_formula(max_prep, sum_prep, total_portions, distinct_items, active_orders, active_portions, is_peak)
@@ -335,23 +442,44 @@ class PrepTimePredictionEngine:
         """) or []
 
         calib_rows = query_db("""
-            SELECT estimated_prep_time, actual_prep_minutes
+            SELECT order_number, estimated_prep_time, actual_prep_minutes, created_at
             FROM orders
             WHERE actual_prep_minutes IS NOT NULL AND actual_prep_minutes > 0
             ORDER BY created_at DESC LIMIT 50
         """) or []
         avg_abs_err = None
         rmse_err = None
+        wait_comparison_rows: List[Dict[str, Any]] = []
         if calib_rows:
             diffs = [float(r["estimated_prep_time"]) - float(r["actual_prep_minutes"]) for r in calib_rows]
             avg_abs_err = round(float(np.mean(np.abs(diffs))), 2)
             rmse_err = round(float(np.sqrt(np.mean(np.square(diffs)))), 2)
+            for r in calib_rows[:10]:
+                est_v = float(r["estimated_prep_time"])
+                act_v = float(r["actual_prep_minutes"])
+                wait_comparison_rows.append({
+                    "order_number": r["order_number"],
+                    "predicted_mins": round(est_v, 1),
+                    "actual_mins": round(act_v, 1),
+                    "error": round(act_v - est_v, 1),
+                    "source": "Observed Order Log",
+                })
+        elif self.metadata.get("test_sample_rows"):
+            for r in self.metadata["test_sample_rows"][:8]:
+                wait_comparison_rows.append({
+                    "order_number": f"Holdout-#{r['index']}",
+                    "predicted_mins": r["predicted_mins"],
+                    "actual_mins": r["actual_mins"],
+                    "error": r["error"],
+                    "source": "Observed Holdout" if r["is_observed"] else "Calibration Holdout",
+                })
 
         in_prep = [o for o in active_orders if o["order_status"] in ("PLACED", "ACCEPTED", "PREPARING")]
         total_portions = sum(int(o["portions"] or 1) for o in in_prep)
         stations = max(1, getattr(Config, "KITCHEN_STATIONS", 3))
         est_clear_mins = int(round((len(in_prep) * 2.5 + total_portions * 0.7) / stations))
         at_risk = self.get_at_risk_orders()
+        is_overloaded = bool(len(in_prep) >= 8 or est_clear_mins >= 12 or len(at_risk) >= 2)
 
         if len(in_prep) >= 10:
             congestion = "HIGH"
@@ -378,6 +506,7 @@ class PrepTimePredictionEngine:
             "active_portions": total_portions,
             "est_queue_wait_mins": est_clear_mins,
             "congestion_level": congestion,
+            "is_overloaded": is_overloaded,
             "badge_class": badge,
             "workload_by_category": cat_load,
             "at_risk_orders": at_risk,
@@ -385,7 +514,16 @@ class PrepTimePredictionEngine:
             "actual_vs_predicted_mae": avg_abs_err,
             "actual_vs_predicted_rmse": rmse_err,
             "calibrated_samples": len(calib_rows),
+            "wait_comparison_rows": wait_comparison_rows,
+            "model_metadata": self.get_model_info(),
         }
+
+    def get_model_info(self) -> Dict[str, Any]:
+        if not self.metadata:
+            reg = model_registry.get_model_metadata("prep_time_prediction")
+            if reg:
+                return reg
+        return self.metadata
 
 
 prep_time_predictor = PrepTimePredictionEngine()

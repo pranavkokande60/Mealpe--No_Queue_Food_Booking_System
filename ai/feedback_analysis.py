@@ -82,7 +82,7 @@ class FeedbackAnalysisEngine:
         "Taste": ["taste", "tasty", "delicious", "yummy", "flavour", "flavor", "spicy", "bland", "salty", "sweet", "chutney", "sambar", "sambhar", "masala", "crispy", "aroma", "creamy"],
         "Price": ["price", "pricing", "prices", "cheap", "expensive", "affordable", "cost", "costly", "overpriced", "pocket", "worth", "value", "money", "rupees", "budget", "rate"],
         "Waiting Time": ["time", "wait", "waited", "waiting", "delay", "delayed", "queue", "line", "slow", "fast", "quick", "minutes", "mins", "rush", "speed", "pickup", "jam"],
-        "Cleanliness": ["clean", "cleanliness", "hygiene", "hygienic", "unhygienic", "dirty", "table", "tables", "dust", "dusty", "floor", "neat", "messy", "wash", "unwashed", "sanitized", "sticky", "cutlery", "gloves"],
+        "Cleanliness": ["clean", "cleanliness", "hygiene", "hygienic", "unhygienic", "dirty", "table", "tables", "dust", "dusty", "floor", "neat", "messy", "wash", "unwashed", "sanitized", "sticky", "cutlery", "gloves", "trash", "bin", "bins", "smell", "smelled", "odor", "stink"],
         "Quality": ["quality", "stale", "fresh", "freshness", "cheese", "oil", "oily", "greasy", "burnt", "cold", "lukewarm", "raw", "undercooked", "overcooked", "soggy", "steamed"],
         "Service": ["service", "staff", "polite", "rude", "rudely", "friendly", "behavior", "counter", "chef", "helpful", "cashier", "courteous", "crew", "snapped", "angrily"],
         "Quantity": ["quantity", "portion", "portions", "size", "filling", "enough", "small", "smaller", "large", "heavy", "less", "generous", "tiny", "half", "plenty"],
@@ -94,6 +94,7 @@ class FeedbackAnalysisEngine:
         "friendly", "fresh", "perfect", "clean", "neat", "generous", "helpful",
         "authentic", "top", "satisfying", "satisfied", "polite", "courteous", "sanitized",
         "spotless", "quick", "reasonable", "smooth", "hot", "awesome", "creamy", "plenty",
+        "zero_wait", "issue_free", "balanced_flavor",
     }
 
     NEGATIVE_WORDS = {
@@ -127,7 +128,11 @@ class FeedbackAnalysisEngine:
     @classmethod
     def _preprocess_negations(cls, text: str) -> str:
         cleaned = re.sub(r"n['’]t\b", " not", text.lower())
-        tokens = re.findall(r"[a-z0-9]+", cleaned)
+        # Normalize positive idiomatic phrasings before token negation-window tagging
+        cleaned = re.sub(r"\b(?:did\s+not|didn\s*t|didnt|no|never)\s+have\s+to\s+wait(?:\s+at\s+all)?\b", " zero_wait fast ", cleaned)
+        cleaned = re.sub(r"\b(?:without\s+any\s+issues?|no\s+issues?|no\s+problems?|without\s+problems?)\b", " smooth issue_free ", cleaned)
+        cleaned = re.sub(r"\b(?:less\s+spicy|less\s+oil|less\s+salty|not\s+too\s+spicy)\b", " balanced_flavor ", cleaned)
+        tokens = re.findall(r"[a-z0-9_]+", cleaned)
         out = []
         neg_window = 0
         for tok in tokens:
@@ -140,6 +145,11 @@ class FeedbackAnalysisEngine:
             else:
                 out.append(tok)
         return " ".join(out)
+
+    def _prepare_model_text(self, text: str) -> str:
+        raw_tokens = re.findall(r"[a-zA-Z0-9_]+", (text or "").lower())
+        norm_tokens = self._fuzzy_normalize_tokens(raw_tokens)
+        return self._preprocess_negations(" ".join(norm_tokens))
 
     def _fuzzy_normalize_tokens(self, tokens: List[str]) -> List[str]:
         normalized = []
@@ -199,7 +209,7 @@ class FeedbackAnalysisEngine:
             return {"status": "skipped", "reason": "Labelled benchmark missing or too small"}
 
         raw_texts = [d["text"] for d in data]
-        proc_texts = [self._preprocess_negations(t) for t in raw_texts]
+        proc_texts = [self._prepare_model_text(t) for t in raw_texts]
         y_aspect = np.array([d["aspect"] for d in data])
         y_sent = np.array([d["sentiment"] for d in data])
 
@@ -394,8 +404,7 @@ class FeedbackAnalysisEngine:
 
         raw_tokens = re.findall(r"[a-zA-Z0-9]+", raw.lower())
         norm_tokens = self._fuzzy_normalize_tokens(raw_tokens)
-        norm_text = " ".join(norm_tokens)
-        proc = self._preprocess_negations(norm_text)
+        proc = self._prepare_model_text(raw)
 
         matched_aspects = []
         aspect_scores: Dict[str, float] = {}
@@ -425,8 +434,8 @@ class FeedbackAnalysisEngine:
         clauses = re.split(r"\b(?:but|however|though|although|yet)\b", raw, flags=re.IGNORECASE)
         aspect_sentiments: Dict[str, str] = {}
         for cl in clauses:
-            cl_proc = self._preprocess_negations(" ".join(self._fuzzy_normalize_tokens(re.findall(r"[a-zA-Z0-9]+", cl.lower()))))
-            cl_toks = set(re.findall(r"[a-zA-Z0-9]+", cl_proc))
+            cl_proc = self._prepare_model_text(cl)
+            cl_toks = set(re.findall(r"[a-zA-Z0-9_]+", cl_proc))
             cl_sent = str(self.sentiment_clf.predict([cl_proc])[0]) if self.sentiment_clf is not None else "NEUTRAL"
             for asp, kws in self.ASPECT_KEYWORDS.items():
                 if any(kw in cl_toks for kw in kws):
@@ -495,19 +504,30 @@ class FeedbackAnalysisEngine:
         complaint_msgs: List[str] = []
 
         for f in feedbacks:
-            asp = f.get("aspect") or "General"
+            primary_asp = f.get("aspect") or "General"
             sent = f.get("sentiment") or "NEUTRAL"
-            bucket = aspect_stats.setdefault(asp, {"total": 0, "POSITIVE": 0, "NEUTRAL": 0, "NEGATIVE": 0})
-            bucket["total"] += 1
-            if sent in ("POSITIVE", "NEUTRAL", "NEGATIVE"):
-                bucket[sent] += 1
+            detected_asps = [primary_asp]
+            raw_json = f.get("aspects_detected_json")
+            if raw_json:
+                try:
+                    parsed = json.loads(raw_json)
+                    if isinstance(parsed, list) and parsed:
+                        detected_asps = [str(a) for a in parsed]
+                except Exception:
+                    pass
+
+            for asp in dict.fromkeys(detected_asps):
+                bucket = aspect_stats.setdefault(asp, {"total": 0, "POSITIVE": 0, "NEUTRAL": 0, "NEGATIVE": 0})
+                bucket["total"] += 1
+                if sent in ("POSITIVE", "NEUTRAL", "NEGATIVE"):
+                    bucket[sent] += 1
 
             comment_txt = (f.get("comment") or "").strip()
             if len(comment_txt) >= 8:
                 if sent == "POSITIVE" and len(praised_msgs) < 5:
-                    praised_msgs.append(f"[{asp}] {comment_txt[:110]}")
+                    praised_msgs.append(f"[{primary_asp}] {comment_txt[:110]}")
                 elif sent == "NEGATIVE" and len(complaint_msgs) < 5:
-                    complaint_msgs.append(f"[{asp}] {comment_txt[:110]}")
+                    complaint_msgs.append(f"[{primary_asp}] {comment_txt[:110]}")
 
         aspect_breakdown = []
         for asp, st in sorted(aspect_stats.items(), key=lambda x: x[1]["total"], reverse=True):

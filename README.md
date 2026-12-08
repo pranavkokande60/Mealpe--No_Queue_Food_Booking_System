@@ -18,8 +18,8 @@ An enterprise-grade, modern, AI-powered Smart Canteen Management Platform design
   - Instant **80% refund** credited directly to the student's dining wallet balance.
   - A **20% cancellation fee** is retained by the canteen to offset preparation and raw material costs.
 - **⚡ Smart Food Rescue Deals (10% Discount for Peer Students):**
-  - Cancelled meals in `PREPARING` or `READY` status automatically generate **Food Rescue Offers** available to other students at a **10% discount** ($\text{Rescue Price} = \text{Original Price} \times 0.90$).
-  - Real-time notification broadcast with audio chime, live notification badge, 20-minute freshness countdown, and 1-click **"⚡ Claim & Buy Now"** checkout.
+  - Cancelled meals in `PREPARING` or `READY` status enter staff hygiene verification (`PENDING_SAFETY_CHECK`) and, once approved safe, publish as **Food Rescue Offers** at a **10% discount** (`Rescue Price = Original Price × 0.90`) with adaptive Bayesian freshness windows (`30–60 mins`).
+  - Live notification broadcast via REST polling (`/api/rescue/active-offers`, `/api/notifications/unread-count`), audio chime, countdown timer, and 1-click **"⚡ Claim & Buy Now"** checkout.
   - Unique 4-digit Collection PIN for fast, contactless pickup at the counter.
 - **Interactive 2D Seat Booking & Self-Service Cancellation:** Real-time table floor map with conflict-free slot locking (`Available`, `Booked`, `Selected`, `Your Reservation`) across 4 sections (*Window Bay, Main Hall, AC Corner, Outdoor Patio*) with 1-click booking cancellation.
 - **Personalized Insights ("My Insights"):** Interactive Chart.js monthly spending trends, favorite dish consumption frequency, and category breakdown.
@@ -43,23 +43,22 @@ An enterprise-grade, modern, AI-powered Smart Canteen Management Platform design
 
 ### 3. 👨‍🍳 Kitchen Display System (KDS - Canteen Staff)
 - **Live Kanban Kitchen Queue:** Auto-polling order tickets with congestion level badge (`LOW` / `MODERATE` / `CONGESTED`) and 1-click status transitions (`Accept Order`, `Start Cooking`, `Mark Ready`, `Handover & Complete`) capturing real prep duration timestamps.
-- **Food Safety Confirmation Gate (Food Rescue):** Cancelled prepared meals enter `PENDING_SAFETY_CHECK` so authorized staff can verify food hygiene/temperature before publishing deals to student peers.
+- **Food Safety Confirmation Gate & Proactive Surplus (Food Rescue):** Cancelled prepared meals enter `PENDING_SAFETY_CHECK` so authorized staff can verify food hygiene/temperature before publishing deals; KDS also surfaces **AI Proactive Surplus Alerts** (`/staff/rescue/create-surplus`) to convert excess unsold stock at 10% off.
 - **Food Rescue Resale Badges:** Cancelled orders that get claimed by another student dynamically update on the kitchen display with a **RESCUE ORDER** tag and the new buyer's pickup details.
 - **AI Daily Prep Guide:** Pre-preparation portion forecasting for each dish to minimize student waiting queues during peak intervals.
 - **Quick Stock & Availability Toggle:** 1-click counter toggle to adjust item stock and immediately prevent student over-ordering.
 
 ---
 
-## 🟢 NVIDIA Nemotron, Nebius Token Factory & Accelerated AI Integration
+## 🧠 Local Explainable AI & MLOps Engine (`scikit-learn` + `SHAP`)
 
-MealPe leverages open-source **NVIDIA models** and **Nebius AI Studio** infrastructure to power its intelligent campus dining operations:
+MealPe 2.0 runs **zero-external-dependency, locally trained scikit-learn & SciPy pipelines** persisted via `ai/model_registry.py` and monitored via `ai/mlops_monitor.py`:
 
-- **NVIDIA Nemotron (`nvidia/Llama-3.1-Nemotron-70B-Instruct`):**
-  - **Context-Aware Dining Assistant:** Powers the conversational chatbot agent (`ai/chatbot.py`), understanding natural language budget constraints (e.g., *"Suggest a filling lunch under ₹80"*), live order tracking, and dietary filtering.
-  - **Explainable AI (XAI) for Kitchen Staff:** Translates multi-variate Random Forest demand forecasts and crowd footfall predictions into plain-English operational guidance (e.g., *"Friday lunch surge: prepare 25 extra meal portions due to 42 advance seat bookings"*).
-- **Nebius Token Factory & AI Studio Infrastructure:**
-  - **Accelerated Token Generation:** Nebius Token Factory powers the LLM inference pipeline with OpenAI-compatible API endpoints, providing ultra-low-latency responses and high token throughput during peak campus rush hours.
-  - **Aspect-Based Sentiment Synthesis:** Summarizes student culinary feedback across 7 operational dimensions (*Taste, Price, Waiting Time, Quality, Cleanliness, Service, Quantity*).
+- **Walk-Forward Demand Forecaster (`ai/demand_prediction.py`):** Evaluates `RidgeRegressor`, `RandomForestRegressor`, `GradientBoostingRegressor`, and `HistGradientBoostingRegressor` using 3-fold chronological walk-forward validation, p10/p90 quantile intervals, permutation/SHAP attribution, and meal-slot prep guidance.
+- **Calibrated Crowd Density Classifier (`ai/crowd_prediction.py`):** Chronological day-grouped holdout classification (`Calibrated GradientBoostingClassifier`, `Brier score = 0.1181`) with Z-score surge alerts and independent `crowd_observations` logging.
+- **Hybrid Contextual Recommender (`ai/recommendation.py`):** TF-IDF ingredient cosine similarity + `TruncatedSVD` collaborative signals + popularity debiasing + Maximal Marginal Relevance (MMR) category diversity, backed by live click/cart-add telemetry (`/api/recommendations/interact`).
+- **Idiom-Resilient Aspect Sentiment NLP (`ai/feedback_analysis.py`):** Word + character `ngram` TF-IDF fused with negation/idiom/sarcasm lexicon features, fuzzy typo normalization, and persistent multi-aspect analytics (`aspects_detected_json`) across 7 operational dimensions.
+- **Conversational Dining Assistant (`ai/chatbot.py`):** Low-latency rule/intent & live-DB query assistant supporting budget filtering, order tracking, crowd checks, and menu suggestions.
 
 ---
 
@@ -243,9 +242,9 @@ Open your web browser and navigate to: **`http://127.0.0.1:5000`**
 
 | Role | Email / Identifier | Password | Access Highlights |
 | :--- | :--- | :--- | :--- |
-| **🎓 Student** | `student@smartcanteen.com` *(or `student@canteen.com`)* | `student123` | Menu, AI picks, Cart, Orders, 2D Seats, 80% Wallet Refunds, 10% Rescue Deals |
-| **🍳 Kitchen Staff** | `staff@smartcanteen.com` *(or `staff@canteen.com`)* | `staff123` | Live Kitchen Display System (KDS), Rescue Badges, AI Prep Guide, Stock Toggle |
-| **👑 Admin** | `admin@smartcanteen.com` *(or `admin@canteen.com`)* | `admin123` | AI Control Center, Food Rescue Analytics, Menu CRUD, Inventory, Reports |
+| **🎓 Student** | `student@smartcanteen.com` *(or `STU2026001`)* | `Student@123` | Menu, AI picks, Cart, Orders, 2D Seats, 80% Wallet Refunds, 10% Rescue Deals |
+| **🍳 Kitchen Staff** | `staff@smartcanteen.com` | `Staff@123` | Live Kitchen Display System (KDS), Safety Verification, Proactive Surplus, AI Prep Guide |
+| **👑 Admin** | `admin@smartcanteen.com` | `Admin@123` | AI Control Center, Food Rescue Analytics, Menu CRUD, Inventory BOM, Reports |
 
 ---
 
@@ -258,10 +257,33 @@ python -m unittest tests/test_advanced_ai.py -v
 python ai/train_and_evaluate.py
 ```
 
-### Verified Test Coverage:
-- **Core System Suite (`test_app.py` — 15/15 Passing):** Auth, RBAC, DB seeding, recommendations, demand/crowd/waste/NLP/chatbot, prep time, 2D seats, 80%/20% cancellation refunds, staff-verified Food Rescue purchase, PDF receipts, and APIs.
-- **MealPe 2.0 Advanced Suite (`tests/test_advanced_ai.py` — 7/7 Passing, isolated temp DB):** Walk-forward demand & quantile intervals, calibrated crowd + `crowd_observations` + Brier score, MMR diversity + Catalog Coverage + interaction tracking, ABSA sarcasm/contrast & untouched 20% holdout error analysis, Rescue strategy experiments + inventory safety stock, ETA uncertainty + delay alerts + MLOps rollback + Decision Support approvals, and CSRF/RBAC enforcement.
-- **Reproducible Experimental & Latency Report:** Empirical baseline-vs-improved results and 8-worker latency profiling (`p50 = 115.26 ms`, `p95 = 174.73 ms`, `0.0%` errors) are recorded in `reports/model_evaluation_report.md`.
+### Training & Evaluating the Demand Forecasting Model:
+1. **CLI Training & Full Benchmark:**
+   ```bash
+   python ai/train_and_evaluate.py
+   ```
+   Generates [reports/model_evaluation_report.md](reports/model_evaluation_report.md) and [reports/model_evaluation_report.json](reports/model_evaluation_report.json) containing chronological Train/Validation/Test splits (`60/20/20` over real operating days), baseline comparison, feature ablation, per-item `MAE`/`RMSE`/`WAPE`, data quality audits, and SHAP/permutation importances.
+2. **Programmatic / UI Retraining:** Trigger `POST /admin/retrain-models` (or click **Retrain Models** in `/admin/ai-control-center`) or run:
+   ```python
+   from app import create_app
+   from ai.demand_prediction import demand_predictor
+   app = create_app()
+   with app.app_context():
+       metrics = demand_predictor.train_model()
+   ```
+
+### Verified Test Coverage & Latest Benchmark (`reports/model_evaluation_report.md`):
+- **Core System Suite (`test_app.py` — 15/15 Passing, isolated SQLite temp copy):** Auth, RBAC, DB seeding, recommendations, demand/crowd/waste/NLP/chatbot, prep time, 2D seats, 80%/20% cancellation refunds, staff-verified Food Rescue purchase, PDF receipts, and APIs.
+- **MealPe 2.0 Advanced Suite (`tests/test_advanced_ai.py` — 7/7 Passing, isolated temp DB):** Strict real-history data quality & chronological Train/Val/Test demand splits (`WAPE`, `per_item_evaluation`, `feature_evaluation`, `demand_tier`, Admin Dashboard/AI Control rendering), calibrated crowd + `crowd_observations` + Brier score, MMR diversity + Catalog Coverage + interaction tracking, ABSA sarcasm/contrast/idiom/multi-aspect persistence, Rescue strategy experiments + proactive surplus + 25/25 BOM coverage + safety stock, ETA uncertainty + delay alerts + MLOps rollback + Decision Support approvals, and CSRF (pre-session & authenticated) + wallet top-up validation.
+- **Reproducible Empirical Validation (`reports/model_evaluation_report.md`):**
+  - **Demand Forecasting (`HistGradientBoostingRegressor`, Chronological Train/Val/Test 6/2/2d + 5-fold Walk-Forward, `real_db_strict`, 10 real operating days / 250 food-day rows):**
+    - *Held-Out Test (`2d`, 50 rows):* `MAE = 0.5023`, `WAPE = 114.16%`, `RMSE = 1.6553`, `R² = 0.2876` vs Baseline 5-feature RF (`MAE = 0.5300`, `WAPE = 120.45%`, `RMSE = 1.4936`, `R² = 0.4200`).
+    - *5-Fold Walk-Forward:* `MAE = 0.7413`, `RMSE = 1.6692`, `WAPE = 109.02%` vs Baseline RF (`MAE = 1.0274`, `RMSE = 2.3141`, `WAPE = 151.09%`). `XGBRegressor` skipped (`xgboost` package not installed).
+  - **Crowd Classification (`Calibrated GradientBoostingClassifier`, Day-Grouped Holdout):** `Accuracy = 0.9848`, `Precision = 0.9722`, `Recall = 0.9848`, `Weighted F1 = 0.9780`, `Macro F1 = 0.7273`, `Brier = 0.0303` vs Baseline RF `Accuracy = 0.8333`, `Weighted F1 = 0.7851`, `Macro F1 = 0.2273`, `Brier = 0.2971` (`0` independent `crowd_observations` in active DB yet; pre-service advance check without same-slot orders yields `Accuracy = 0.8636`, `Weighted F1 = 0.8004`).
+  - **Queue Waiting-Time Regression (`RidgeRegressor`, `hybrid_observed_plus_queue_calibration`):** `MAE = 0.753m`, `RMSE = 0.925m`, `R² = 0.9782` vs Legacy Heuristic (`MAE = 2.685m`, `RMSE = 3.160m`, `R² = 0.7453`).
+  - **Recommendations (`Debiased Hybrid TF-IDF + SVD CF + MMR`, 7 users):** `P@5 = 0.20`, `R@5 = 0.5714`, `NDCG@5 = 0.4618`, `Cov@5 = 0.68`, `Div@5 = 0.9695` vs Popularity Baseline (`NDCG@5 = 0.1764`, `Cov@5 = 0.20`).
+  - **Aspect Sentiment NLP (`Word+Char TF-IDF + Lexicon LogReg`, 28/138 holdout):** `Accuracy = 0.9286`, `Weighted F1 = 0.9242`, `Aspect F1 = 0.9270`.
+  - **System Latency (8 concurrent workers):** `p50 = 132.10 ms`, `p95 = 252.99 ms`, `0.0%` error rate.
 
 ---
 

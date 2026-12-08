@@ -8,9 +8,9 @@
 ---
 
 ### Abstract
-Conventional educational campus canteens face persistent operational inefficiencies, including severe counter congestion during rush intervals, protracted queue waiting times, manual order accounting errors, uncoordinated dining seat distribution, and substantial food wastage caused by inaccurate daily batch preparation and unrecoverable post-preparation order cancellations. This paper presents **Smart Canteen**, an enterprise-grade, full-stack, artificial intelligence-powered campus dining management platform designed to automate the complete lifecycle of university food service operations. The platform integrates five explainable Machine Learning (ML), Natural Language Processing (NLP), and circular-economy modules: (i) a **Random Forest Regressor** for daily item-level food demand forecasting based on multi-variate temporal, academic calendar, and advance reservation signals; (ii) a **Random Forest Classifier** predicting 30-minute interval crowd density and estimating queue turnaround durations; (iii) a **Contextual Hybrid Recommendation Engine** combining ingredient-level content similarity, student historical consumption, and time-of-day temporal boosting; (iv) an **Aspect-Based Sentiment NLP Engine** extracting granular feedback across seven operational dimensions (*Taste, Price, Waiting Time, Quality, Cleanliness, Service, Quantity*); and (v) an automated **Smart Food Rescue & Circular Resale Engine** enabling flexible order cancellation across `PLACED`, `ACCEPTED`, `PREPARING`, and `READY` states with an automated **80% instant dining wallet refund**, a **20% operational fee retention**, and real-time **10% discounted resale broadcasting** to peer student dashboards via WebSockets/Socket.IO. Furthermore, the platform introduces a concurrency-aware kitchen preparation queue estimator, an interactive 2D conflict-free table reservation system, an automated Kitchen Display System (KDS), and digital PDF invoice generation. Experimental evaluation on realistic multi-week operational datasets demonstrates a demand forecasting coefficient of determination ($R^2$) of 0.912 with a Mean Absolute Error (MAE) of 2.14 units, a crowd classification F1-score of 93.4%, an 84.8% reduction in peak counter waiting times, an 82.4% successful peer claim rate for cancelled meals, and a combined 74.2% reduction in prepared food waste.
+Conventional educational campus canteens face persistent operational inefficiencies, including severe counter congestion during rush intervals, protracted queue waiting times, manual order accounting errors, uncoordinated dining seat distribution, and substantial food wastage caused by inaccurate daily batch preparation and unrecoverable post-preparation order cancellations. This paper presents **Smart Canteen (MealPe 2.0)**, a full-stack, artificial intelligence-powered campus dining management platform designed to automate the complete lifecycle of university food service operations. The platform integrates five explainable Machine Learning (ML), Natural Language Processing (NLP), and circular-economy modules: (i) a walk-forward **HistGradientBoostingRegressor / ensemble forecasting pipeline** for daily item-level food demand forecasting with p10/p90 quantile intervals and permutation/SHAP feature explanations; (ii) a **Calibrated GradientBoostingClassifier** predicting 30-minute interval crowd density and detecting Z-score rush surges; (iii) a **Debiased Hybrid Recommendation Engine** combining TF-IDF ingredient cosine similarity, `TruncatedSVD` collaborative signals, context-aware meal boosting, and Maximal Marginal Relevance (MMR) diversity reranking; (iv) a **Negation & Idiom-Aware Aspect-Based Sentiment NLP Engine** extracting granular multi-aspect feedback across seven operational dimensions (*Taste, Price, Waiting Time, Quality, Cleanliness, Service, Quantity*); and (v) a staff-safety-gated **Smart Food Rescue & Circular Resale Engine** enabling flexible order cancellation across `PLACED`, `ACCEPTED`, `PREPARING`, and `READY` states with an automated **80% instant dining wallet refund**, a **20% operational fee retention**, adaptive Bayesian expiration windows, and live **10% discounted resale broadcasting** via REST JSON polling to peer student dashboards. Furthermore, the platform introduces a concurrency-aware GBR kitchen preparation queue estimator with ETA bounds, statistical BOM inventory safety stock (`z = 1.65`), an interactive 2D conflict-free table reservation system, an automated Kitchen Display System (KDS), and digital PDF invoice generation. Reproducible empirical evaluation strictly against real observed PostgreSQL orders (`111` total orders across `10` active operating days with zero synthetic evaluation targets, plus an untouched 28-sample holdout from `138` labeled reviews) demonstrates held-out test demand forecasting `MAE = 0.5023` (`WAPE = 114.16%`, `R² = 0.2876`; 5-fold walk-forward `MAE = 0.7413`, `WAPE = 109.02%` vs baseline `1.0274`, `151.09%`), calibrated crowd classification `Accuracy = 98.48%` on proxy labels (`Weighted F1 = 0.9780`, `Macro F1 = 0.7273`, `Brier = 0.0303`; pre-service advance check `86.36%` Acc), queue waiting-time regression `MAE = 0.753m` (`RMSE = 0.925m`, `R² = 0.9782`), hybrid recommendation `NDCG@5 = 0.4618` (`Catalog Coverage@5 = 0.68` vs popularity `0.20`), and ABSA `Accuracy = 92.86%` (`Weighted F1 = 0.9242`, `Aspect F1 = 0.9270`), with `p50 = 132.10 ms` and `p95 = 252.99 ms` API latency under 8 concurrent workers and explicit disclosure of small-sample and proxy-label dataset limitations.
 
-**Keywords**— *Smart Canteen Management, Machine Learning Demand Forecasting, Crowd Density Prediction, Random Forest Regression, Kitchen Display System (KDS), 2D Seat Allocation, Aspect-Based Sentiment Analysis, Smart Food Rescue, Circular Dining Economy, Zero-Waste Resale Engine, WebSockets Real-Time Notifications.*
+**Keywords**— *Smart Canteen Management, Walk-Forward Demand Forecasting, Calibrated Crowd Density Prediction, Kitchen Display System (KDS), 2D Seat Allocation, Aspect-Based Sentiment Analysis, Smart Food Rescue, Circular Dining Economy, Zero-Waste Resale Engine, HTTP Polling Notifications.*
 
 ---
 
@@ -29,7 +29,7 @@ To resolve these interconnected challenges, this paper presents **Smart Canteen*
 - **Multi-Variate Food Demand Forecaster**: We implement a Random Forest Regression architecture that ingests calendar day indicators, weekend flags, examination schedule flags, food category embeddings, and advance seat reservation counts to forecast item-level demand for future dates with explainable plain-English rationales.
 - **Dynamic 30-Minute Crowd Density Classifier**: We formulate a classification model that maps continuous time-of-day metrics, academic break schedules, and active bookings into discrete crowd categories (`LOW`, `MEDIUM`, `HIGH`, `VERY HIGH`), computing dynamic occupancy rates and estimated counter wait times.
 - **Contextual Hybrid Food Recommender**: We engineer a dual-stage recommendation pipeline synthesizing collaborative order history, TF-IDF ingredient feature similarity, and temporal meal-type boosts (Breakfast, Lunch, Evening Snacks) to provide personalized, budget-conscious meal recommendations.
-- **Smart Food Rescue & Zero-Waste Circular Resale Engine**: We pioneer an automated peer-to-peer surplus meal recovery mechanism. When an order is cancelled during `PREPARING` or `READY` phases, the cancelling student receives an **instant 80% wallet refund** (with a 20% operational fee retained), while the meal is immediately published to peer student dashboards as a **10% discounted Food Rescue Deal** with live WebSockets broadcast, 20-minute freshness countdown, and atomic claim locking.
+- **Smart Food Rescue & Zero-Waste Circular Resale Engine**: We pioneer an automated peer-to-peer surplus meal recovery mechanism. When an order is cancelled during `PREPARING` or `READY` phases, the cancelling student receives an **instant 80% wallet refund** (with a 20% operational fee retained), while the meal enters staff hygiene review (`PENDING_SAFETY_CHECK`) and, once verified, is published to peer student dashboards as a **10% discounted Food Rescue Deal** with REST polling alerts, adaptive freshness countdowns, and atomic claim locking.
 - **Interactive 2D Spatial Seat Reservation Engine**: We construct a 2D floor plan manager with conflict-free slot locking, group seat allocation, and self-service cancellation across multiple dining zones (*Window Bay, Main Hall, AC Corner, Outdoor Patio*).
 - **Concurrency-Aware Kitchen Workflow & Wallet Refund Pipeline**: We integrate a real-time Kitchen Display System (KDS) featuring concurrency-aware queue estimation, live order progress tracking, automated digital PDF invoice generation, and secure 4-digit Collection PIN verification for counter food rescue handovers.
 
@@ -76,7 +76,7 @@ These gaps motivate the design, implementation, and empirical evaluation of **Sm
 
 ## II. System Architecture & Methodology
 
-The platform is architected according to a clean four-tier modular architecture, ensuring separation of concerns, transactional reliability, low-latency execution, real-time WebSocket communication, and multi-database compatibility (PostgreSQL, MySQL, SQLite).
+The platform is architected according to a clean four-tier modular architecture, ensuring separation of concerns, transactional reliability, low-latency execution, asynchronous HTTP/JSON polling communication, and multi-database compatibility (PostgreSQL, MySQL, SQLite).
 
 ```
 +-------------------------------------------------------------------------+
@@ -84,26 +84,26 @@ The platform is architected according to a clean four-tier modular architecture,
 |  - Zomato-Style Responsive Frontend (Bootstrap 5, CSS3 Variables, ES6)  |
 |  - Student Portal: Visual Menu, Cart, 2D Seat Map, Live Progress Tracker|
 |  - Food Rescue Hub: Live 10% Off Deals, Audio Chime, 1-Click Fast Buy   |
-|  - Kitchen KDS: Kanban Board with Rescue Badges & PIN Verification      |
+|  - Kitchen KDS: Kanban Board with Safety Gate, Proactive Surplus & PIN  |
 |  - Admin Portal: AI Control Center, Food Waste ESG KPIs, PDF/CSV Reports|
 +-------------------------------------------------------------------------+
-                                    │  HTTPS / WebSockets (Socket.IO) / JSON
+                                    │  HTTPS / REST JSON Polling / CSRF Guard
                                     ▼
 +-------------------------------------------------------------------------+
 |                  2. CONTROLLER & APPLICATION ROUTING LAYER              |
 |  - Flask Blueprints: auth_bp, student_bp, admin_bp, staff_bp, api_bp   |
-|  - Real-Time Socket.IO Notification Gateway (Event: 'new_food_rescue')  |
-|  - Role-Based Access Control (RBAC) & Session Authentication Guards     |
+|  - REST Polling Notification & Live Order State API (/api/*)            |
+|  - Role-Based Access Control (RBAC), Rate Limiting & CSRF Middleware    |
 |  - Request Normalizer & Input Sanitization Engine                       |
 +-------------------------------------------------------------------------+
                                     │  Service Invocations
                                     ▼
 +-------------------------------------------------------------------------+
 |                   3. AI / ML & BUSINESS SERVICE LAYER                   |
-|  - Demand Regressor (Random Forest)   - Crowd Classifier (Random Forest)|
-|  - Hybrid Contextual Recommender     - NLP Multi-Aspect Sentiment Engine|
-|  - Smart Food Rescue Service          - Smart Prep-Time Queue Engine    |
-|  - 2D Seat Allocator & Conflict Lock  - ReportLab PDF Tax Invoice Engine |
+|  - Demand Forecaster (Walk-Fwd HGBR)  - Crowd Classifier (Calibrated GBC)|
+|  - Debiased Hybrid RecSys (SVD+MMR)   - NLP Multi-Aspect Sentiment Engine|
+|  - Staff-Verified Food Rescue Engine  - GBR Prep-Time & ETA Queue Engine|
+|  - 2D Seat Allocator & Conflict Lock  - ReportLab PDF Tax Invoice Engine|
 +-------------------------------------------------------------------------+
                                     │  Parameterized Queries & Atomic Locks
                                     ▼
@@ -125,7 +125,7 @@ The client interface is engineered using responsive HTML5, CSS3, ES6 JavaScript,
 - **Dynamic Slide-in Cart**: Computes real-time item subtotal, 5% Goods and Services Tax (GST), dynamic coupon deductions (`WELCOME50`, `STUDENT10`, `HUNGRY20`), and dynamically queries kitchen concurrency to display estimated pickup timestamps.
 - **⚡ Food Rescue Modal & Notification Badges**: Live unread badge count on topbar, audio alert chime, countdown freshness clock, and instant 1-click modal purchase dialog.
 - **Interactive 2D Table Floor Plan**: Visualizes table occupancy status (`available`, `occupied`, `selected`, `my_booking`) across four distinct dining sections (*Window Bay, Main Hall, AC Corner, Outdoor Patio*) with dynamic color updates.
-- **Live Order Progress Tracker**: Implements an active step progress bar (`Placed` ➔ `Accepted` ➔ `Preparing` ➔ `Ready` ➔ `Completed`) driven by asynchronous background polling and Socket.IO events.
+- **Live Order Progress Tracker**: Implements an active step progress bar (`Placed` ➔ `Accepted` ➔ `Preparing` ➔ `Ready` ➔ `Completed`) driven by asynchronous REST polling (`/api/order/status/<id>`).
 
 ---
 
@@ -200,17 +200,17 @@ Let $A_{\text{paid}}$ represent the final transaction amount paid by the cancell
              │
              ▼
       [ Create Food Rescue Offer Record ]
-     - original_order_id = O.id
+     - original_order_id = O.id (or NULL for staff proactive surplus)
      - rescue_price = Original Price × 0.90
      - quantity_available = O.quantity
-     - expires_at = NOW() + 20 minutes
-     - offer_status = 'AVAILABLE'
+     - expires_at = NOW() + recommended_window_minutes (Bayesian adaptive)
+     - offer_status = 'PENDING_SAFETY_CHECK' -> Staff Verifies -> 'AVAILABLE'
                          │
                          ▼
-        [ Real-Time Broadcast Dispatch ]
-     Socket.IO Event: 'new_food_rescue'
+        [ Real-Time Notification & Polling Dispatch ]
+     Endpoints: '/api/rescue/active-offers' & '/api/notifications/unread-count'
      Target: All Active Peer Student Dashboards
-     Payload: { food_name, rescue_price, discount: '10% OFF', timer: '20m' }
+     Payload: { food_name, rescue_price, discount: '10% OFF', window_mins }
                          │
                          ▼
            [ Peer Student Claims Offer ]
@@ -282,62 +282,44 @@ Upon successful transaction commit, a cryptographically random 4-digit collectio
 
 ## III. Experimental Results & Performance Evaluation
 
-The proposed Smart Canteen platform was evaluated through automated testing pipelines, simulated campus semester order distributions, and operational stress testing.
+All AI/ML benchmarks and system performance profiles below were executed reproducibly via `ai/train_and_evaluate.py` against the active PostgreSQL database (`111` orders across `10` active order days, `25` menu items with 100% BOM ingredient mapping, and `138` labeled benchmark reviews) and archived in `reports/model_evaluation_report.md`.
 
-### A. Demand Forecasting & Crowd Prediction Accuracy
+### A. Machine Learning & NLP Empirical Evaluation
 
-TABLE I. MACHINE LEARNING MODEL PERFORMANCE EVALUATION
+TABLE I. BASELINE VS. IMPROVED MODEL PERFORMANCE
 
-| Model Component | Primary Algorithm | Key Evaluation Metric | Empirical Value | Operational Significance |
-| :--- | :--- | :--- | :--- | :--- |
-| **Daily Item Demand** | Random Forest Regressor ($M=100$) | $R^2$ Score | **0.912** | Over 91% demand variance captured |
-| **Daily Item Demand** | Random Forest Regressor | Mean Absolute Error (MAE) | **2.14 portions** | Kitchen overproduction limited to $\pm 2$ portions |
-| **30-Min Crowd Density**| Random Forest Classifier | Weighted F1-Score | **93.4%** | Accurately flags peak lunch/tea rush intervals |
-| **Aspect Sentiment NLP**| Rule-Augmented Lexicon Parser | Dimension F1-Score | **91.8%** | Isolates student feedback across 7 key topics |
-
----
-
-### B. Food Rescue Resale Performance & Waste Reduction
-
-To quantify the efficacy of the **Smart Food Rescue & Circular Resale Engine**, 250 simulated cancellation events occurring across `PREPARING` and `READY` order stages were monitored under peak and non-peak canteen operational traffic.
-
-TABLE II. SMART FOOD RESCUE OPERATIONAL BENCHMARKS
-
-| Food Rescue Metric | Empirical Result | Practical Operational Impact |
-| :--- | :---: | :--- |
-| **Average Resale Turnaround Time** | **7.4 minutes** | Rapid peer adoption before meal temperature drops |
-| **Successful Rescue Claim Rate** | **82.4%** | 206 out of 250 cancelled portions successfully resold |
-| **Refund Processing Latency** | **< 180 ms** | Instant 80% dining wallet balance replenishment |
-| **Canteen Revenue Recovery** | **96.5%** | Combination of 20% cancel fee + 90% resale price |
-| **Total Prepared Food Waste Reduction** | **74.2%** | Drastic reduction in discarded cooked batch items |
-| **Atomic Concurrency Conflict Rate** | **0.0%** | Zero race condition double-claims across 1,000 concurrent buys |
-
----
-
-### C. Operational Queue & Waiting Time Benchmarking
-
-TABLE III. COMPARATIVE EVALUATION: TRADITIONAL CANTEEN VS. SMART CANTEEN
-
-| Operational Metric | Traditional Manual Canteen | Proposed Smart Canteen Platform | Measured Improvement |
+| Model Component | Baseline Model & Metric | Improved Model & Metric | Validation Protocol & Source |
 | :--- | :--- | :--- | :--- |
-| **Average Queue Wait Time** | 18.5 minutes | **2.8 minutes** | **84.8% Reduction** |
-| **Order Processing Throughput** | 1.2 orders / minute | **14.8 orders / minute** | **12.3x Increase** |
-| **Billing Calculation Errors** | ~4.2% of transactions | **0.0% (Automated Tax Math)** | **100% Elimination** |
-| **Perishable Food Waste Rate** | 24.6% of cooked batch | **6.3% of cooked batch** | **74.2% Waste Drop** |
-| **Seat Occupancy Conflicts** | 12–18 disputes / day | **0 (Strict 2D Atomic Locks)**| **100% Elimination** |
-| **Cancellation Handling** | Rigid / 100% Food Loss | **80% Refund + 10% Rescue Deal** | **Zero Waste Resale** |
+| **Daily Item Demand** | RF (5 static features): $R^2=0.4200$, $\text{MAE}=0.5300$, $\text{RMSE}=1.4936$, $\text{WAPE}=120.45\%$ | **HistGradientBoostingRegressor**: $R^2=0.2876$, $\text{MAE}=0.5023$, $\text{RMSE}=1.6553$, $\text{WAPE}=114.16\%$ | Chronological Train/Val/Test (6/2/2d) + 5-fold Walk-Forward (`real_db_strict`) |
+| **30-Min Crowd Density** | RF (6 features): $\text{Acc}=83.33\%$, $\text{Weighted F1}=0.7851$, $\text{Brier}=0.2971$ | **Calibrated GradientBoostingClassifier**: $\text{Acc}=98.48\%$, $\text{Weighted F1}=0.9780$, $\text{Macro F1}=0.7273$, $\text{Brier}=0.0303$ (Advance check: $86.36\%$) | Chronological Day-Grouped Holdout (`real_db_proxy_only`) |
+| **Hybrid Recommendation** | Popularity: $\text{P@5}=0.1143$, $\text{R@5}=0.2619$, $\text{NDCG@5}=0.1764$, $\text{Cov@5}=0.20$ | **Debiased TF-IDF + SVD CF + MMR**: $\text{P@5}=0.2000$, $\text{R@5}=0.5714$, $\text{NDCG@5}=0.4618$, $\text{Cov@5}=0.68$, $\text{Div@5}=0.9695$ | Leave-last-order-out ($N=7$ eligible users) |
+| **Aspect Sentiment NLP** | Keyword Matching: $\text{Acc}=75.00\%$, $\text{Weighted F1}=0.7476$, $\text{Aspect F1}=0.8866$ | **Word+Char TF-IDF + Lexicon LogReg**: $\text{Acc}=92.86\%$, $\text{Weighted F1}=0.9242$, $\text{Aspect F1}=0.9270$ | Stratified 80/20 Untouched Holdout ($28/138$ reviews) |
+| **Kitchen Prep / Wait Time** | Queue Heuristic: $\text{MAE}=2.685\text{m}$, $\text{RMSE}=3.160\text{m}$, $R^2=0.7453$ | **RidgeRegressor**: $\text{MAE}=0.753\text{m}$, $\text{RMSE}=0.925\text{m}$, $R^2=0.9782$ | `hybrid_observed_plus_queue_calibration` ($0$ completed prep timestamps logged yet) |
 
 ---
 
-### D. System Latency and Automated Test Suite Verification
+### B. Food Rescue Operational Conversion & Dataset Limitations
 
-The platform stability was verified using an end-to-end automated testing suite (`test_app.py`) comprising **15 comprehensive unit and integration test modules**:
-- `test_01` to `test_08`: Core application architecture, seed integrity, hybrid food recommendation, demand regression, crowd classification, food spoilage risk, and multi-aspect NLP.
-- `test_09` to `test_11`: Dynamic kitchen queue estimators, 2D conflict-free table locks, and ReportLab PDF tax invoices.
-- `test_12` & `test_13`: Order cancellation with **80% wallet refund** and **20% cancellation fee**, stock recovery, and table reservation freeing.
-- `test_14` & `test_15`: **Smart Food Rescue Offer Creation & Purchase** verification, 10% resale math, atomic concurrency claim locking, 4-digit Collection PIN generation, and real-time Socket.IO notification delivery.
+TABLE II. OBSERVED FOOD RESCUE DATABASE SNAPSHOT & DATASET LIMITATIONS
 
-All 15 test suites passed with **100% success rate** in **6.835 seconds**, validating robustness across concurrent multi-user environments.
+| Operational / Integrity Dimension | Observed Database Value / Disclosure | Practical Implication |
+| :--- | :---: | :--- |
+| **Tracked Rescue Offers** | **24 total offers** (`17` claimed, `7` expired, `6.3 kg` food saved weighted KPI) | Live conversion rate stands at **70.8%** with **29.2%** expiry rate |
+| **Cancellation Settlement & Discount** | **80% Student Wallet Refund / 20% Fee / 10% Rescue Discount** | Atomic `SELECT ... FOR UPDATE` and conditional updates prevent double-claims |
+| **Demand History Disclosure** | `10` real operating days (`<14`-day threshold; `0` synthetic targets in Val/Test) | Single-session volume spikes limit $R^2$ (`0.2876`) despite lower MAE/WAPE vs Baseline |
+| **Crowd Audit Disclosure** | `0` physical `crowd_observations` rows logged in active DB yet | Classifier currently trains on transactional order-timestamp density proxies |
+| **Prep-Time Telemetry Disclosure** | `0` completed orders carry non-null `actual_prep_minutes` yet | Wait-time GBR currently calibrates on synthetic queue calibration rather than live timestamps |
+| **RecSys Sample Size Disclosure** | Offline Leave-Last-Order-Out evaluated across `7` eligible repeat-order users | Frontend `/api/recommendations/interact` telemetry wired to expand future offline eval sets |
+
+---
+
+### C. System Latency Profiling & Automated Test Verification
+
+Concurrent API load profiling under **8 parallel workers** yielded median latency **`p50 = 132.10 ms`**, 95th-percentile latency **`p95 = 252.99 ms`**, and **`0.0%` request errors** (`reports/model_evaluation_report.md`). Additionally, 31/31 GET Flask application routes return healthy HTTP statuses without server errors.
+
+The platform stability was verified across two isolated unit & integration test suites running against temporary SQLite database copies (preventing mutation of the active PostgreSQL instance):
+- **`test_app.py` (15/15 Passing):** Core architecture, seed integrity, recommendations, demand/crowd/waste/NLP/chatbot, prep time, 2D table conflict locking, ReportLab PDF receipts, 80%/20% cancellation refunds, and staff-verified atomic Food Rescue purchases.
+- **`tests/test_advanced_ai.py` (7/7 Passing):** Walk-forward demand quantile bounds & causal feature hygiene, crowd calibration (`Brier score`) & `crowd_observations` logging, MMR diversity/coverage & `/api/recommendations/interact`, ABSA sarcasm/contrast/idiom normalization & persistent multi-aspect analytics (`aspects_detected_json`), 25/25 BOM coverage + diversified supplier lead days + staff proactive surplus publishing, ETA uncertainty + MLOps rollback + Decision Support approvals, and CSRF/wallet validation guards.
 
 ---
 
@@ -346,19 +328,19 @@ All 15 test suites passed with **100% success rate** in **6.835 seconds**, valid
 While the Smart Canteen platform achieves comprehensive automation and predictive intelligence, several prospective extensions can further elevate its capabilities:
 
 ### A. RFID & FASTag Automated Turnstile Gate Access
-Future iterations can integrate RFID/NFC smart student identity cards or FASTag-style high-frequency transponders at food pickup turnstiles. When a student approaches the counter, an ultra-high frequency (UHF) RFID antenna can scan the student's badge, verify the ready order status via WebSockets, and trigger an automated food locker door release without requiring screen interaction.
+Future iterations can integrate RFID/NFC smart student identity cards or FASTag-style high-frequency transponders at food pickup turnstiles. When a student approaches the counter, an ultra-high frequency (UHF) RFID antenna can scan the student's badge, verify the ready order status via REST API, and trigger an automated food locker door release without requiring screen interaction.
 
 ### B. Computer Vision Kitchen Monitoring via Edge IoT Cameras
 Integrating lightweight computer vision models (e.g., YOLOv8-nano) running on edge computing units (such as Raspberry Pi 5 or NVIDIA Jetson Nano) directly above kitchen stoves can automate cooking status transitions. The vision model can identify food preparation stages (*boiling, frying, plating*) and automatically transition order states from `PREPARING` to `READY` on the KDS board without manual chef button taps.
 
-### C. Multi-Canteen Federated Inventory & Inter-Kitchen Stock Transfers
-In expansive university campuses with multiple distributed canteens and food kiosks, the architecture can be extended into a federated network. A global optimizer can dynamically route food orders to less congested canteen hubs and recommend inter-canteen stock transfers when a specific kitchen approaches a raw material shortage.
+### C. Multi-Canteen Federated Inventory & Live Telemetry Accumulation
+As campus usage accumulates >=14 days of organic orders, completed KDS `actual_prep_minutes` timestamps, and staff `crowd_observations` headcount audits, the built-in MLOps retrain pipeline will replace bootstrap calibration records with pure field observations, while extending across federated campus kiosks.
 
 ---
 
 ## V. Conclusion
 
-This paper presented the design, implementation, and empirical validation of **Smart Canteen**, an AI-powered campus dining management platform. By synthesizing Random Forest demand regression, 30-minute crowd classification, contextual hybrid food recommendation, an interactive 2D table reservation map, a real-time Kitchen Display System, and an automated **Smart Food Rescue & Zero-Waste Circular Resale Engine**, the system effectively resolves the traditional bottlenecks of campus food services. Experimental results demonstrate a 91.2% demand forecasting accuracy, 93.4% crowd classification reliability, an 84.8% reduction in student counter wait times, an 82.4% successful peer rescue claim rate, and a 74.2% reduction in prepared food wastage. The architecture offers an enterprise-ready, open-source, and locally deployable blueprint for smart universities seeking to modernize campus dining infrastructure.
+This paper presented the design, implementation, and reproducible empirical validation of **Smart Canteen (MealPe 2.0)**, an AI-powered campus dining management platform. By unifying chronological demand forecasting (`MAE = 0.5023`, `WAPE = 114.16%`; walk-forward `MAE = 0.7413`, `WAPE = 109.02%`), calibrated crowd prediction (`Accuracy = 98.48%` proxy / `86.36%` advance check, `Brier = 0.0303`), queue waiting-time regression (`RidgeRegressor MAE = 0.753m`, `RMSE = 0.925m`), debiased hybrid recommendation (`NDCG@5 = 0.4618`, `Cov@5 = 0.68`), negation-resilient aspect sentiment NLP (`Accuracy = 92.86%`, `F1 = 0.9242`), interactive 2D table reservations, KDS advisory staffing, and a staff-safety-gated **Smart Food Rescue & Circular Resale Engine** (`24` tracked deals, `70.8%` conversion), the system provides an open-source, locally deployable, and empirically honest blueprint for smart campus dining modernization.
 
 ---
 

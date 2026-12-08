@@ -7,6 +7,7 @@ from services.rescue_service import rescue_service
 from ai.demand_prediction import demand_predictor
 from ai.prep_time_prediction import prep_time_predictor
 from ai.rescue_optimizer import rescue_optimizer
+from ai.crowd_prediction import crowd_predictor
 
 staff_bp = Blueprint('staff', __name__, url_prefix='/staff')
 
@@ -40,6 +41,9 @@ def dashboard():
     active_rescue_offers = rescue_service.get_active_offers()
     queue_status = prep_time_predictor.get_queue_status_and_recommendations()
     proactive_surplus = rescue_optimizer.get_proactive_surplus_recommendations()
+    crowd_now = crowd_predictor.get_current_crowd_status()
+    peak_warnings = crowd_predictor.get_peak_warnings(datetime.date.today())
+    staffing_advisory = crowd_predictor.get_staffing_recommendations(datetime.date.today())
 
     return render_template(
         'staff/dashboard.html',
@@ -51,6 +55,9 @@ def dashboard():
         active_rescue_offers=active_rescue_offers,
         queue_status=queue_status,
         proactive_surplus=proactive_surplus,
+        crowd_now=crowd_now,
+        peak_warnings=peak_warnings,
+        staffing_advisory=staffing_advisory,
         now=datetime.datetime.now()
     )
 
@@ -72,6 +79,28 @@ def verify_rescue_safety(offer_id):
             flash(f"Rescue offer #{offer_id} verified safe & published to student Food Rescue counter!", 'success')
         else:
             flash(f"Rescue offer #{offer_id} marked unsafe and discarded per kitchen safety protocol.", 'warning')
+    except Exception as e:
+        flash(str(e), 'danger')
+    return redirect(url_for('staff.dashboard'))
+
+
+@staff_bp.route('/rescue/create-surplus', methods=['POST'])
+@role_required(['staff', 'admin'])
+def create_proactive_surplus():
+    try:
+        food_id = int(request.form.get('food_id'))
+        quantity = int(request.form.get('quantity', 1) or 1)
+        notes = request.form.get('safety_notes', '').strip()
+        res = rescue_service.create_proactive_surplus_offer(
+            food_id=food_id,
+            staff_user_id=session['user_id'],
+            quantity=quantity,
+            notes=notes if notes else None,
+        )
+        flash(
+            f"Published proactive surplus deal #{res['offer_id']}: {res['quantity_available']}x {res['food_name']} at ₹{res['rescue_price']:.2f} (10% OFF).",
+            'success',
+        )
     except Exception as e:
         flash(str(e), 'danger')
     return redirect(url_for('staff.dashboard'))

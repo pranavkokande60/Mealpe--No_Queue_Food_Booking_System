@@ -1,6 +1,19 @@
+import os
+import shutil
+import tempfile
 import unittest
 import json
 import datetime
+
+# Isolate unit tests from live PostgreSQL / production SQLite DB
+_TMP_TEST_DIR = tempfile.mkdtemp(prefix="mealpe_unit_")
+_TMP_TEST_DB = os.path.join(_TMP_TEST_DIR, "test_smart_canteen.db")
+_SRC_TEST_DB = os.path.join(os.path.abspath(os.path.dirname(__file__)), "database", "smart_canteen.db")
+shutil.copy2(_SRC_TEST_DB, _TMP_TEST_DB)
+
+os.environ["MEALPE_DB_TYPE"] = "sqlite"
+os.environ["MEALPE_SQLITE_PATH"] = _TMP_TEST_DB
+
 from app import create_app
 from database.db import query_db, execute_db
 from ai.recommendation import recommendation_engine
@@ -15,8 +28,21 @@ from services.pdf_service import pdf_service
 
 class SmartCanteenSystemTests(unittest.TestCase):
 
+    @classmethod
+    def setUpClass(cls):
+        cls.app = create_app()
+        cls.app.config["TESTING"] = True
+        cls.app.config["DB_TYPE"] = "sqlite"
+        cls.app.config["SQLITE_PATH"] = _TMP_TEST_DB
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            shutil.rmtree(_TMP_TEST_DIR, ignore_errors=True)
+        except Exception:
+            pass
+
     def setUp(self):
-        self.app = create_app()
         self.client = self.app.test_client()
         self.app_context = self.app.app_context()
         self.app_context.push()

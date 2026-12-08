@@ -171,17 +171,52 @@ def _seed_smart_reference_data(conn, backend):
                 except Exception:
                     pass
 
-        # 2. Seed food_ingredient_map if empty and both food_items & inventory exist
-        cur.execute("SELECT COUNT(*) FROM food_ingredient_map")
-        cnt_map = cur.fetchone()[0]
-        if cnt_map == 0:
-            cur.execute("SELECT id, name FROM food_items")
-            foods = cur.fetchall()
+        # 2. Ensure culinary pantry items & complete 100% BOM coverage + realistic supplier_lead_days
+        ph = "?" if backend == "sqlite" else "%s"
+        cur.execute("SELECT COUNT(*) FROM inventory")
+        cnt_inv = cur.fetchone()[0]
+        if cnt_inv > 0:
+            cur.execute("SELECT item_name FROM inventory")
+            existing_inv_names = {r[0].lower() for r in cur.fetchall()}
+            extra_ingredients = [
+                ("Poha & Dry Staples", "Dry Grains", 25.0, "kg", 6.0, 60.0, 65.0, 45, 4),
+                ("Fresh Lemons & Mint", "Produce", 12.0, "kg", 3.0, 30.0, 90.0, 4, 1),
+                ("Dessert Flour & Sugar Mix", "Baking & Dry", 22.0, "kg", 5.0, 50.0, 75.0, 30, 4),
+            ]
+            for iname, icat, cstk, iunit, min_t, max_c, cpu, exp_d, lead_d in extra_ingredients:
+                if iname.lower() not in existing_inv_names:
+                    try:
+                        cur.execute(
+                            f"""INSERT INTO inventory
+                            (item_name, category, current_stock, unit, min_threshold, max_capacity, cost_per_unit, expiry_days, supplier_lead_days, status)
+                            VALUES ({ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph}, 'IN_STOCK')""",
+                            (iname, icat, cstk, iunit, min_t, max_c, cpu, exp_d, lead_d),
+                        )
+                    except Exception:
+                        pass
+
+            # Diversify supplier_lead_days if all rows share a single uniform default
+            cur.execute("SELECT COUNT(DISTINCT COALESCE(supplier_lead_days, 2)) FROM inventory")
+            distinct_leads = cur.fetchone()[0]
+            if distinct_leads <= 1:
+                cur.execute("SELECT id, item_name FROM inventory")
+                for iid, iname in cur.fetchall():
+                    il = iname.lower()
+                    if any(k in il for k in ("milk", "pav", "bread", "paneer", "lemon", "mint")):
+                        ld = 1
+                    elif any(k in il for k in ("rice", "oil", "coffee", "tea", "poha", "dessert", "sugar", "flour")):
+                        ld = 4
+                    else:
+                        ld = 2
+                    cur.execute(f"UPDATE inventory SET supplier_lead_days = {ph} WHERE id = {ph}", (ld, iid))
+
+        # 3. Seed missing food_ingredient_map entries per unmapped dish
+        cur.execute("SELECT id, name FROM food_items WHERE id NOT IN (SELECT DISTINCT food_id FROM food_ingredient_map)")
+        unmapped_foods = cur.fetchall()
+        if unmapped_foods:
             cur.execute("SELECT id, item_name FROM inventory")
             inv_items = cur.fetchall()
-            inv_by_kw = {}
-            for iid, iname in inv_items:
-                inv_by_kw[iname.lower()] = iid
+            inv_by_kw = {iname.lower(): iid for iid, iname in inv_items}
 
             def _find_inv(sub):
                 for k, iid in inv_by_kw.items():
@@ -190,64 +225,108 @@ def _seed_smart_reference_data(conn, backend):
                 return None
 
             mappings = []
-            for fid, fname in foods:
+            for fid, fname in unmapped_foods:
                 fn = fname.lower()
-                if "dosa" in fn or "idli" in fn or "vada" in fn and "pav" not in fn:
+                item_links = []
+                if "dosa" in fn or "idli" in fn or ("vada" in fn and "pav" not in fn):
                     iid = _find_inv("batter")
-                    if iid:
-                        mappings.append((fid, iid, 0.22))
                     oil = _find_inv("oil")
+                    if iid:
+                        item_links.append((fid, iid, 0.22))
                     if oil:
-                        mappings.append((fid, oil, 0.02))
+                        item_links.append((fid, oil, 0.02))
                 if "vada pav" in fn or "samosa" in fn or "fries" in fn or "burger" in fn:
                     pot = _find_inv("potato")
-                    if pot:
-                        mappings.append((fid, pot, 0.12))
                     oil = _find_inv("oil")
+                    if pot:
+                        item_links.append((fid, pot, 0.12))
                     if oil:
-                        mappings.append((fid, oil, 0.03))
+                        item_links.append((fid, oil, 0.03))
                 if "vada pav" in fn or "misal" in fn:
                     pav = _find_inv("pav")
                     if pav:
-                        mappings.append((fid, pav, 1.0 if "combo" not in fn else 2.0))
+                        item_links.append((fid, pav, 1.0 if "combo" not in fn else 2.0))
                 if "sandwich" in fn:
                     brd = _find_inv("bread")
-                    if brd:
-                        mappings.append((fid, brd, 0.25))
                     chz = _find_inv("mozzarella")
+                    if brd:
+                        item_links.append((fid, brd, 0.25))
                     if chz:
-                        mappings.append((fid, chz, 0.05))
+                        item_links.append((fid, chz, 0.05))
                 if "pizza" in fn:
                     chz = _find_inv("mozzarella")
-                    if chz:
-                        mappings.append((fid, chz, 0.12))
                     tom = _find_inv("tomato")
+                    if chz:
+                        item_links.append((fid, chz, 0.12))
                     if tom:
-                        mappings.append((fid, tom, 0.08))
+                        item_links.append((fid, tom, 0.08))
                 if "paneer" in fn or "thali" in fn:
                     pan = _find_inv("paneer")
                     if pan:
-                        mappings.append((fid, pan, 0.12))
+                        item_links.append((fid, pan, 0.12))
                 if "biryani" in fn or "khichdi" in fn or "thali" in fn:
                     rice = _find_inv("rice")
                     if rice:
-                        mappings.append((fid, rice, 0.18))
+                        item_links.append((fid, rice, 0.18))
+                if "poha" in fn:
+                    poha = _find_inv("poha")
+                    tom = _find_inv("tomato")
+                    oil = _find_inv("oil")
+                    if poha:
+                        item_links.append((fid, poha, 0.12))
+                    if tom:
+                        item_links.append((fid, tom, 0.05))
+                    if oil:
+                        item_links.append((fid, oil, 0.015))
+                if "chole" in fn or "bhature" in fn:
+                    tom = _find_inv("tomato")
+                    oil = _find_inv("oil")
+                    if tom:
+                        item_links.append((fid, tom, 0.08))
+                    if oil:
+                        item_links.append((fid, oil, 0.04))
                 if "coffee" in fn:
                     cof = _find_inv("coffee")
-                    if cof:
-                        mappings.append((fid, cof, 0.02))
                     mlk = _find_inv("milk")
+                    if cof:
+                        item_links.append((fid, cof, 0.02))
                     if mlk:
-                        mappings.append((fid, mlk, 0.20))
+                        item_links.append((fid, mlk, 0.20))
                 if "chai" in fn:
                     tea = _find_inv("tea")
+                    mlk = _find_inv("milk")
                     if tea:
-                        mappings.append((fid, tea, 0.015))
+                        item_links.append((fid, tea, 0.015))
+                    if mlk:
+                        item_links.append((fid, mlk, 0.12))
+                if "lassi" in fn:
                     mlk = _find_inv("milk")
                     if mlk:
-                        mappings.append((fid, mlk, 0.12))
+                        item_links.append((fid, mlk, 0.25))
+                if "lemonade" in fn or "mojito" in fn:
+                    lem = _find_inv("lemon")
+                    if lem:
+                        item_links.append((fid, lem, 0.08))
+                if "gulab jamun" in fn:
+                    des = _find_inv("dessert")
+                    oil = _find_inv("oil")
+                    if des:
+                        item_links.append((fid, des, 0.12))
+                    if oil:
+                        item_links.append((fid, oil, 0.025))
+                if "brownie" in fn:
+                    des = _find_inv("dessert")
+                    mlk = _find_inv("milk")
+                    if des:
+                        item_links.append((fid, des, 0.15))
+                    if mlk:
+                        item_links.append((fid, mlk, 0.06))
+                if not item_links:
+                    oil = _find_inv("oil")
+                    if oil:
+                        item_links.append((fid, oil, 0.02))
+                mappings.extend(item_links)
 
-            ph = "?" if backend == "sqlite" else "%s"
             for fid, iid, qty in mappings:
                 try:
                     cur.execute(
@@ -272,7 +351,7 @@ def _migrate_database_schema(conn, backend, cache_key=None):
             conn.executescript("""
                 CREATE TABLE IF NOT EXISTS food_rescue_offers (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    original_order_id INTEGER NOT NULL,
+                    original_order_id INTEGER,
                     original_student_id INTEGER NOT NULL,
                     food_id INTEGER NOT NULL,
                     food_name TEXT,
@@ -386,6 +465,9 @@ def _migrate_database_schema(conn, backend, cache_key=None):
                     ("confidence", "REAL DEFAULT 0.8"),
                     ("latency_ms", "REAL DEFAULT 0.0"),
                 ],
+                "feedback": [
+                    ("aspects_detected_json", "TEXT"),
+                ],
             }
             for tbl, cols in table_alterations.items():
                 cur.execute(f"PRAGMA table_info({tbl})")
@@ -396,6 +478,46 @@ def _migrate_database_schema(conn, backend, cache_key=None):
                             conn.execute(f"ALTER TABLE {tbl} ADD COLUMN {col_name} {col_def}")
                         except Exception:
                             pass
+            # Ensure food_rescue_offers.original_order_id is nullable for proactive surplus deals
+            cur.execute("PRAGMA table_info(food_rescue_offers)")
+            fro_cols = cur.fetchall()
+            needs_nullable_order = any(row[1] == "original_order_id" and int(row[3] or 0) == 1 for row in fro_cols)
+            if needs_nullable_order:
+                col_names = ", ".join(row[1] for row in fro_cols)
+                conn.execute("PRAGMA foreign_keys = OFF")
+                conn.executescript(f"""
+                    CREATE TABLE food_rescue_offers_tmp (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        original_order_id INTEGER,
+                        original_student_id INTEGER NOT NULL,
+                        food_id INTEGER NOT NULL,
+                        food_name TEXT,
+                        quantity_available INTEGER NOT NULL DEFAULT 1,
+                        quantity_claimed INTEGER NOT NULL DEFAULT 0,
+                        original_price REAL NOT NULL,
+                        rescue_price REAL NOT NULL,
+                        discount_percent INTEGER DEFAULT 10,
+                        offer_status TEXT DEFAULT 'AVAILABLE',
+                        collection_point TEXT DEFAULT 'College Canteen Central Counter',
+                        expires_at TEXT NOT NULL,
+                        safety_verified INTEGER DEFAULT 0,
+                        safety_verified_by INTEGER,
+                        safety_verified_at TEXT,
+                        safety_notes TEXT,
+                        predicted_claim_prob REAL DEFAULT 0.75,
+                        recommended_window_minutes INTEGER DEFAULT 45,
+                        strategy_variant TEXT DEFAULT 'adaptive_bayesian',
+                        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                        FOREIGN KEY (original_order_id) REFERENCES orders(id) ON DELETE CASCADE,
+                        FOREIGN KEY (original_student_id) REFERENCES users(id) ON DELETE CASCADE,
+                        FOREIGN KEY (food_id) REFERENCES food_items(id) ON DELETE CASCADE
+                    );
+                    INSERT INTO food_rescue_offers_tmp ({col_names}) SELECT {col_names} FROM food_rescue_offers;
+                    DROP TABLE food_rescue_offers;
+                    ALTER TABLE food_rescue_offers_tmp RENAME TO food_rescue_offers;
+                """)
+                conn.execute("PRAGMA foreign_keys = ON")
+
             for idx_sql in [
                 "CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at)",
                 "CREATE INDEX IF NOT EXISTS idx_crowd_obs_at ON crowd_observations(observed_at)",
@@ -413,7 +535,7 @@ def _migrate_database_schema(conn, backend, cache_key=None):
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS food_rescue_offers (
                     id SERIAL PRIMARY KEY,
-                    original_order_id INT NOT NULL,
+                    original_order_id INT,
                     original_student_id INT NOT NULL,
                     food_id INT NOT NULL,
                     food_name VARCHAR(120),
@@ -512,6 +634,8 @@ def _migrate_database_schema(conn, backend, cache_key=None):
                 ALTER TABLE ai_predictions ADD COLUMN IF NOT EXISTS model_version VARCHAR(32) DEFAULT '2.0';
                 ALTER TABLE ai_predictions ADD COLUMN IF NOT EXISTS confidence REAL DEFAULT 0.8;
                 ALTER TABLE ai_predictions ADD COLUMN IF NOT EXISTS latency_ms REAL DEFAULT 0.0;
+                ALTER TABLE feedback ADD COLUMN IF NOT EXISTS aspects_detected_json TEXT;
+                ALTER TABLE food_rescue_offers ALTER COLUMN original_order_id DROP NOT NULL;
                 CREATE INDEX IF NOT EXISTS idx_orders_created_pg ON orders(created_at);
                 CREATE INDEX IF NOT EXISTS idx_crowd_obs_at_pg ON crowd_observations(observed_at);
                 CREATE INDEX IF NOT EXISTS idx_rec_int_uf_pg ON recommendation_interactions(student_id, food_id);

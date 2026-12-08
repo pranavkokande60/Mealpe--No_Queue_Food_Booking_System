@@ -250,7 +250,7 @@
     <div class="row g-4">
       {% for food in ai_picks %}
         <div class="col-lg-4 col-md-6">
-          <div class="food-card">
+          <div class="food-card" data-rec-id="{{ food.id }}" data-rec-position="{{ loop.index }}" data-rec-source="ai-pick">
             <div class="food-image-container">
               <img src="{{ food.image_url }}" class="food-image" alt="{{ food.name }}">
               <div class="food-badge-ai">
@@ -280,7 +280,8 @@
                   data-name="{{ food.name }}"
                   data-price="{{ food.price }}"
                   data-image="{{ food.image_url }}"
-                  data-veg="{{ food.is_veg }}">
+                  data-veg="{{ food.is_veg }}"
+                  data-position="{{ loop.index }}">
                   ADD +
                 </button>
               </div>
@@ -301,7 +302,7 @@
     <div class="row g-4">
       {% for food in popular_items %}
         <div class="col-lg-4 col-md-6">
-          <div class="food-card">
+          <div class="food-card" data-rec-id="{{ food.id }}" data-rec-position="{{ loop.index }}" data-rec-source="popular">
             <div class="food-image-container">
               <img src="{{ food.image_url }}" class="food-image" alt="{{ food.name }}">
               <div class="food-badge-rating">
@@ -325,7 +326,8 @@
                   data-name="{{ food.name }}"
                   data-price="{{ food.price }}"
                   data-image="{{ food.image_url }}"
-                  data-veg="{{ food.is_veg }}">
+                  data-veg="{{ food.is_veg }}"
+                  data-position="{{ loop.index }}">
                   ADD +
                 </button>
               </div>

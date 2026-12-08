@@ -178,7 +178,21 @@ class OrderService:
                     WHERE id = %s
                 """, (new_status, actual_mins, order_id))
             elif new_status == "COMPLETED":
-                execute_db("UPDATE orders SET order_status = %s, completed_at = NOW(), updated_at = NOW() WHERE id = %s", (new_status, order_id))
+                start_raw = order.get("preparing_at") or order.get("accepted_at") or order.get("created_at")
+                actual_mins = None
+                if not order.get("actual_prep_minutes") and start_raw:
+                    try:
+                        start_dt = self._parse_dt(start_raw)
+                        actual_mins = round(max(1.0, (now - start_dt).total_seconds() / 60.0), 2)
+                    except Exception:
+                        actual_mins = None
+                execute_db("""
+                    UPDATE orders
+                    SET order_status = %s, completed_at = NOW(),
+                        actual_prep_minutes = COALESCE(actual_prep_minutes, %s),
+                        updated_at = NOW()
+                    WHERE id = %s
+                """, (new_status, actual_mins, order_id))
                 if order["payment_method"] == "cash_on_pickup":
                     execute_db("UPDATE orders SET payment_status = 'PAID' WHERE id = %s", (order_id,))
                     execute_db("UPDATE payments SET payment_status = 'SUCCESS' WHERE order_id = %s", (order_id,))

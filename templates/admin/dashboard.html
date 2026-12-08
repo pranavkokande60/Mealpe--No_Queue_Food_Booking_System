@@ -177,6 +177,220 @@
     </div>
   </div>
 
+  <!-- 🤖 AI Demand Forecasting & Preparation Intelligence Row -->
+  {% set dq = demand_meta.get('dataset_info', {}).get('data_quality', {}) %}
+  <div class="card border-0 shadow-sm rounded-4 p-4 bg-white mb-4" style="border-left: 6px solid #2563EB !important;">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+      <div>
+        <div class="badge bg-primary-subtle text-primary px-3 py-1 rounded-pill mb-1 fw-bold">
+          <i class="fa-solid fa-chart-line me-1"></i> Demand Forecasting, Errors & Kitchen Prep Intelligence
+        </div>
+        <h5 class="fw-bold mb-0">Model Comparison, Actual vs. Predicted Demand & Recommended Prep</h5>
+        <small class="text-muted">
+          Winner: <b>{{ demand_meta.get('algorithm', 'HistGradientBoostingRegressor') }}</b> •
+          Data Quality: <b>{{ dq.get('sufficiency_status', 'LIMITED_REAL_HISTORY') }}</b> ({{ dq.get('distinct_real_days', 0) }} active operating days)
+        </small>
+      </div>
+      <a href="{{ url_for('admin.ai_control_center') }}" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-semibold">
+        Full AI Control Center <i class="fa-solid fa-arrow-right ms-1"></i>
+      </a>
+    </div>
+
+    <div class="row g-4 mb-3">
+      <!-- Predicted vs Actual + Forecast Errors Chart -->
+      <div class="col-lg-6">
+        <div class="p-3 bg-light rounded-4 border h-100">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <h6 class="fw-bold mb-0">Actual vs. Predicted Demand & Forecast Error</h6>
+            <span class="badge bg-white text-dark border">OOS Backtest</span>
+          </div>
+          <div style="height: 230px; position: relative;">
+            <canvas id="admin-dash-avp-chart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Model Comparison Table -->
+      <div class="col-lg-6">
+        <div class="p-3 bg-light rounded-4 border h-100">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <h6 class="fw-bold mb-0">Model Comparison (Same Chronological Test Split)</h6>
+            {% if demand_meta.get('metrics') %}
+              <span class="badge bg-primary">Test WAPE: {{ demand_meta.metrics.wape }}%</span>
+            {% endif %}
+          </div>
+          <div class="table-responsive">
+            <table class="table table-sm align-middle small mb-2 bg-white rounded">
+              <thead class="table-light">
+                <tr>
+                  <th>Model</th>
+                  <th>MAE</th>
+                  <th>RMSE</th>
+                  <th>R²</th>
+                  <th>WAPE</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% if demand_meta.get('baseline_metrics') %}
+                  {% set bm = demand_meta.baseline_metrics %}
+                  <tr class="table-secondary">
+                    <td><b>Baseline RF</b> <span class="text-muted">(5 feats)</span></td>
+                    <td>{{ bm.mae }}</td>
+                    <td>{{ bm.rmse }}</td>
+                    <td>{{ bm.r2 }}</td>
+                    <td>{{ bm.wape }}%</td>
+                  </tr>
+                {% endif %}
+                {% for mc in demand_meta.get('model_comparison', []) %}
+                  <tr {% if mc.algorithm == demand_meta.get('algorithm') %}class="table-primary fw-semibold"{% endif %}>
+                    <td>{{ mc.algorithm }}</td>
+                    <td>{{ mc.mae }}</td>
+                    <td>{{ mc.rmse }}</td>
+                    <td>{{ mc.r2 }}</td>
+                    <td>{{ mc.wape }}%</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% if prep_plan %}
+            <div class="d-flex flex-wrap gap-2 small">
+              <span class="badge bg-danger-subtle text-danger border">High Demand ({{ prep_plan.high_demand_dishes|length }}): {% for d in prep_plan.high_demand_dishes[:3] %}{{ d.food_name }}{% if not loop.last %}, {% endif %}{% endfor %}</span>
+              <span class="badge bg-secondary-subtle text-dark border">Low Demand ({{ prep_plan.low_demand_dishes|length }}): {% for d in prep_plan.low_demand_dishes[:3] %}{{ d.food_name }}{% if not loop.last %}, {% endif %}{% endfor %}</span>
+            </div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <!-- Recommended Kitchen Preparation Quantities & Trends -->
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle small mb-0">
+        <thead class="table-light">
+          <tr>
+            <th>Top Dish</th>
+            <th>Tier</th>
+            <th>Stock</th>
+            <th>Predicted [Low–High]</th>
+            <th>Recommended Prep</th>
+            <th>Top AI / SHAP Factor</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in tomorrow_demand[:8] %}
+            <tr>
+              <td class="fw-bold">{{ p.food_name }}</td>
+              <td>
+                <span class="badge {% if p.demand_tier == 'HIGH' %}bg-danger{% elif p.demand_tier == 'LOW' %}bg-secondary{% else %}bg-info text-dark{% endif %}">{{ p.demand_tier }}</span>
+              </td>
+              <td>{{ p.current_stock }}</td>
+              <td><b>{{ p.predicted_demand }}</b> <span class="text-muted">[{{ p.pred_low }}–{{ p.pred_high }}]</span></td>
+              <td>
+                {% if p.recommended_prep_qty > 0 %}
+                  <span class="badge bg-warning text-dark">+{{ p.recommended_prep_qty }} portions</span>
+                {% else %}
+                  <span class="badge bg-success-subtle text-success">Stock OK ({{ p.prep_action|truncate(28) }})</span>
+                {% endif %}
+              </td>
+              <td class="text-muted">
+                {% if p.shap_factors %}<code>{{ p.shap_factors[0].feature }}</code>{% else %}{{ p.explanation }}{% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 👥 Crowd Density, Waiting-Time Queue & Advisory Staffing Row -->
+  {% set la = crowd_meta.get('dataset_info', {}).get('label_audit', {}) %}
+  <div class="card border-0 shadow-sm rounded-4 p-4 bg-white mb-4" style="border-left: 6px solid #F59E0B !important;">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+      <div>
+        <div class="badge bg-warning-subtle text-dark px-3 py-1 rounded-pill mb-1 fw-bold">
+          <i class="fa-solid fa-users-viewfinder me-1"></i> Live Crowd, Waiting-Time & Queue Intelligence
+        </div>
+        <h5 class="fw-bold mb-0">30-Min Crowd Forecast, Peak Alerts, Actual vs. Predicted Wait & Staffing Guidance</h5>
+        <small class="text-muted">
+          Live Crowd: <span class="badge bg-{{ crowd_now.badge_class }}">{{ crowd_now.crowd_level }}</span> ({{ crowd_now.occupancy_pct }}% occ • ~{{ crowd_now.expected_wait_mins }}m wait • {{ (crowd_now.confidence * 100)|int }}% conf)
+          {% if la.get('audit_summary') %} • <span>{{ la.audit_summary }}</span>{% endif %}
+        </small>
+      </div>
+      {% if peak_warnings.warnings %}
+        <span class="badge bg-danger rounded-pill px-3 py-2"><i class="fa-solid fa-triangle-exclamation me-1"></i> {{ peak_warnings.warnings[0] }}</span>
+      {% else %}
+        <span class="badge bg-success-subtle text-success border border-success rounded-pill px-3 py-2">{{ peak_warnings.peak_slots|length }} Peak Slots • {{ peak_warnings.overloaded_slots|length }} Overloaded</span>
+      {% endif %}
+    </div>
+
+    <div class="row g-4 mb-3">
+      <!-- Predicted Crowd Levels & Expected Waiting Time Chart -->
+      <div class="col-lg-6">
+        <div class="p-3 bg-light rounded-4 border h-100">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <h6 class="fw-bold mb-0">Predicted Crowd Occupancy % & Expected Wait (mins)</h6>
+            <span class="badge bg-white text-dark border">22 Slots (Today)</span>
+          </div>
+          <div style="height: 230px; position: relative;">
+            <canvas id="admin-dash-crowd-wait-chart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Kitchen Workload, Actual vs Predicted Wait & Model Comparison -->
+      <div class="col-lg-6">
+        <div class="p-3 bg-light rounded-4 border h-100">
+          <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-1">
+            <h6 class="fw-bold mb-0">Kitchen Workload & Wait-Time Model Evaluation</h6>
+            <span class="badge bg-{{ queue_status.badge_class }}">{{ queue_status.congestion_level }} ({{ queue_status.active_orders_count }} active / {{ queue_status.active_portions }} portions • ~{{ queue_status.est_queue_wait_mins }}m clear)</span>
+          </div>
+          <div class="table-responsive mb-2">
+            <table class="table table-sm align-middle small mb-0 bg-white rounded">
+              <thead class="table-light">
+                <tr><th>Wait Regressor</th><th>MAE (m)</th><th>RMSE (m)</th><th>R²</th></tr>
+              </thead>
+              <tbody>
+                {% if wait_meta.get('baseline_metrics') %}
+                  {% set wb = wait_meta.baseline_metrics %}
+                  <tr class="table-secondary">
+                    <td><b>{{ wb.algorithm }}</b></td><td>{{ wb.mae }}</td><td>{{ wb.rmse }}</td><td>{{ wb.r2 }}</td>
+                  </tr>
+                {% endif %}
+                {% for wm in wait_meta.get('model_comparison', []) %}
+                  <tr {% if wm.algorithm == wait_meta.get('algorithm') %}class="table-primary fw-semibold"{% endif %}>
+                    <td>{{ wm.algorithm }}</td><td>{{ wm.mae }}</td><td>{{ wm.rmse }}</td><td>{{ wm.r2 }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% if queue_status.wait_comparison_rows %}
+            <div class="small fw-semibold mb-1">Actual vs. Predicted Waiting Time ({{ queue_status.calibrated_samples }} live completed / holdout):</div>
+            <div class="d-flex flex-wrap gap-1">
+              {% for wr in queue_status.wait_comparison_rows[:4] %}
+                <span class="badge bg-white text-dark border">{{ wr.order_number }}: Act {{ wr.actual_mins }}m vs Pred {{ wr.predicted_mins }}m (err {{ wr.error }}m)</span>
+              {% endfor %}
+            </div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <!-- Advisory Staffing & Workload Recommendations (Read-Only) -->
+    {% if staffing_advisory and staffing_advisory.recommendations %}
+      <div class="row g-2">
+        {% for sr in staffing_advisory.recommendations %}
+          <div class="col-md-6">
+            <div class="p-2 bg-light rounded-3 border small">
+              <span class="badge bg-{{ sr.badge }} me-1">Advisory • {{ sr.priority }}</span>
+              <b>{{ sr.window }}</b> → <b>{{ sr.recommended_counters }}</b>: {{ sr.action }} <span class="text-muted">({{ sr.reason }})</span>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </div>
+
   <!-- Tables Row: Top Foods & Recent Orders -->
   <div class="row g-4">
     <!-- Top 5 Dishes -->
@@ -289,6 +503,81 @@ document.addEventListener('DOMContentLoaded', () => {
         responsive: true,
         maintainAspectRatio: false,
         plugins: { legend: { position: 'bottom' } }
+      }
+    });
+  }
+  // 3. Dashboard Actual vs Predicted & Forecast Error Chart
+  const avpDashCtx = document.getElementById('admin-dash-avp-chart');
+  if (avpDashCtx) {
+    new Chart(avpDashCtx, {
+      type: 'bar',
+      data: {
+        labels: [{% for r in actual_vs_pred %}'{{ r.date }}',{% endfor %}],
+        datasets: [
+          {
+            label: 'Actual Demand',
+            data: [{% for r in actual_vs_pred %}{{ r.actual_units }},{% endfor %}],
+            backgroundColor: '#E23744',
+            borderRadius: 5
+          },
+          {
+            label: 'Predicted Demand',
+            data: [{% for r in actual_vs_pred %}{{ r.predicted_units }},{% endfor %}],
+            backgroundColor: '#3B82F6',
+            borderRadius: 5
+          },
+          {
+            label: '|Forecast Error|',
+            type: 'line',
+            data: [{% for r in actual_vs_pred %}{{ r.abs_error }},{% endfor %}],
+            borderColor: '#F59E0B',
+            backgroundColor: '#F59E0B',
+            tension: 0.3,
+            borderWidth: 2
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { position: 'bottom' } },
+        scales: { y: { beginAtZero: true } }
+      }
+    });
+  }
+
+  // 4. Crowd Occupancy % & Expected Wait Time Chart
+  const cwCtx = document.getElementById('admin-dash-crowd-wait-chart');
+  if (cwCtx) {
+    new Chart(cwCtx, {
+      type: 'line',
+      data: {
+        labels: [{% for s in today_crowd_slots %}'{{ s.time_slot.split(" - ")[0] }}',{% endfor %}],
+        datasets: [
+          {
+            label: 'Occupancy %',
+            data: [{% for s in today_crowd_slots %}{{ s.occupancy_pct }},{% endfor %}],
+            borderColor: '#F59E0B',
+            backgroundColor: 'rgba(245, 158, 11, 0.15)',
+            fill: true,
+            tension: 0.35,
+            borderWidth: 2
+          },
+          {
+            label: 'Expected Wait (mins)',
+            data: [{% for s in today_crowd_slots %}{{ s.expected_wait_mins }},{% endfor %}],
+            borderColor: '#E23744',
+            backgroundColor: '#E23744',
+            tension: 0.3,
+            borderWidth: 2
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { position: 'bottom' } },
+        scales: { y: { beginAtZero: true } }
       }
     });
   }

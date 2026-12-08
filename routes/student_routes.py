@@ -1,4 +1,5 @@
 import datetime
+import json
 from flask import Blueprint, render_template, request, redirect, url_for, flash, session, jsonify, send_file, g
 from database.db import query_db, execute_db
 from routes.auth_routes import login_required, role_required
@@ -427,11 +428,12 @@ def feedback():
         nlp_res = feedback_analyzer.analyze_detailed(comment, rating)
         aspect = nlp_res['primary_aspect']
         sentiment = nlp_res['sentiment']
+        aspects_json = json.dumps(nlp_res.get('aspects_detected') or [aspect])
 
         execute_db("""
-            INSERT INTO feedback (student_id, order_id, rating, aspect, sentiment, comment, created_at)
-            VALUES (%s, %s, %s, %s, %s, %s, NOW())
-        """, (user_id, order_id if order_id else None, rating, aspect, sentiment, comment))
+            INSERT INTO feedback (student_id, order_id, rating, aspect, aspects_detected_json, sentiment, comment, created_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, NOW())
+        """, (user_id, order_id if order_id else None, rating, aspect, aspects_json, sentiment, comment))
 
         detected_str = ", ".join(nlp_res['aspects_detected'])
         flash(f'Thank you for your feedback! Detected aspects: {detected_str} ({sentiment}).', 'success')

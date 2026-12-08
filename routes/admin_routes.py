@@ -43,12 +43,18 @@ def dashboard():
 
     inv_summary = inventory_service.get_all_inventory_with_ai_insights()
     crowd_now = crowd_predictor.get_current_crowd_status()
+    today_crowd_slots = crowd_predictor.predict_hourly_crowd(datetime.date.today())
+    crowd_meta = crowd_predictor.get_model_info() or {}
+    staffing_advisory = crowd_predictor.get_staffing_recommendations(datetime.date.today())
 
-    # AI Predictions for Tomorrow
+    # AI Predictions, Prep Plan & Forecast Comparison for Tomorrow
     tomorrow = datetime.date.today() + datetime.timedelta(days=1)
     tomorrow_demand = demand_predictor.predict_daily_demand(tomorrow)
     expected_orders = sum(p['predicted_demand'] for p in tomorrow_demand)
     expected_revenue = sum(p['expected_revenue'] for p in tomorrow_demand)
+    prep_plan = demand_predictor.generate_kitchen_prep_plan(tomorrow)
+    actual_vs_pred = demand_predictor.get_actual_vs_predicted_history(days=7)
+    demand_meta = demand_predictor.get_model_info() or {}
 
     # 1. Daily Revenue Chart Data (Last 7 Days)
     rev_chart = query_db("""
@@ -93,6 +99,7 @@ def dashboard():
     from services.rescue_service import rescue_service
     rescue_kpis = rescue_service.get_rescue_kpis()
     queue_status = prep_time_predictor.get_queue_status_and_recommendations()
+    wait_meta = prep_time_predictor.get_model_info() or {}
     peak_warnings = crowd_predictor.get_peak_warnings(datetime.date.today())
 
     return render_template(
@@ -104,7 +111,15 @@ def dashboard():
         low_stock_cnt=inv_summary['low_stock_count'],
         expected_orders=expected_orders,
         expected_revenue=expected_revenue,
+        tomorrow_demand=tomorrow_demand,
+        prep_plan=prep_plan,
+        actual_vs_pred=actual_vs_pred,
+        demand_meta=demand_meta,
         crowd_now=crowd_now,
+        today_crowd_slots=today_crowd_slots,
+        crowd_meta=crowd_meta,
+        wait_meta=wait_meta,
+        staffing_advisory=staffing_advisory,
         rev_chart=rev_chart,
         cat_sales=cat_sales,
         top_foods=top_foods,
@@ -132,10 +147,14 @@ def ai_control_center():
     total_pred_units = sum(p['predicted_demand'] for p in demand_predictions)
     total_pred_revenue = sum(p['expected_revenue'] for p in demand_predictions)
     actual_vs_pred = demand_predictor.get_actual_vs_predicted_history(days=7)
+    prep_plan = demand_predictor.generate_kitchen_prep_plan(target_date)
+    demand_meta = demand_predictor.get_model_info() or {}
 
-    # 2. AI Crowd Predictions + Peak Warnings
+    # 2. AI Crowd Predictions + Peak Warnings + Staffing Advisory
     crowd_schedule = crowd_predictor.predict_hourly_crowd(target_date)
     peak_warnings = crowd_predictor.get_peak_warnings(target_date)
+    crowd_meta = crowd_predictor.get_model_info() or {}
+    staffing_advisory = crowd_predictor.get_staffing_recommendations(target_date)
 
     # 3. AI Food Waste Analysis & Predictive Inventory Recommendations
     waste_analysis = waste_predictor.analyze_waste_risks()
@@ -143,6 +162,7 @@ def ai_control_center():
 
     # 4. Kitchen Queue Workload & Prep Optimization
     queue_status = prep_time_predictor.get_queue_status_and_recommendations()
+    wait_meta = prep_time_predictor.get_model_info() or {}
 
     # 5. Food Rescue KPIs, Pending Safety Checks & Proactive Optimization
     from services.rescue_service import rescue_service
@@ -173,8 +193,13 @@ def ai_control_center():
         total_pred_units=total_pred_units,
         total_pred_revenue=total_pred_revenue,
         actual_vs_pred=actual_vs_pred,
+        prep_plan=prep_plan,
+        demand_meta=demand_meta,
         crowd_schedule=crowd_schedule,
         peak_warnings=peak_warnings,
+        crowd_meta=crowd_meta,
+        wait_meta=wait_meta,
+        staffing_advisory=staffing_advisory,
         waste_analysis=waste_analysis,
         inv_data=inv_data,
         queue_status=queue_status,

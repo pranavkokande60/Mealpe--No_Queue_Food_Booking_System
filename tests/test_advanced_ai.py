@@ -71,15 +71,47 @@ class MealPe2AdvancedTests(unittest.TestCase):
         first = preds[0]
         for key in [
             "predicted_demand", "pred_low", "pred_high", "confidence",
-            "recommended_prep_qty", "shap_factors", "slot_breakdown", "is_unusual_demand"
+            "recommended_prep_qty", "shap_factors", "slot_breakdown", "is_unusual_demand", "demand_tier",
         ]:
             self.assertIn(key, first)
         self.assertLessEqual(first["pred_low"], first["predicted_demand"])
         self.assertGreaterEqual(first["pred_high"], first["predicted_demand"])
+        self.assertIn(first["demand_tier"], ["HIGH", "MEDIUM", "LOW"])
+
+        plan = demand_predictor.generate_kitchen_prep_plan(tomorrow)
+        self.assertIn("high_demand_dishes", plan)
+        self.assertIn("low_demand_dishes", plan)
 
         meta = model_registry.get_model_metadata("demand_forecasting")
         self.assertIn("Walk-Forward", meta["metrics"].get("validation_protocol", ""))
+        self.assertIn("wape", meta["metrics"])
+        self.assertIn("wape", meta["baseline_metrics"])
         self.assertNotIn("available_stock", meta["feature_names"])
+
+        dq = meta["dataset_info"].get("data_quality", {})
+        for k in ["has_sufficient_real_history", "missing_value_rows_dropped", "duplicate_order_lines_merged", "invalid_or_future_timestamps_dropped"]:
+            self.assertIn(k, dq)
+        self.assertGreater(len(meta["extra"].get("per_item_evaluation", [])), 5)
+        self.assertGreater(len(meta["extra"].get("feature_evaluation", [])), 1)
+        self.assertEqual(meta["dataset_info"].get("bootstrap_rows_in_eval", 0), 0)
+
+        avp = demand_predictor.get_actual_vs_predicted_history(days=7)
+        if avp:
+            self.assertIn("forecast_error", avp[0])
+            self.assertIn("abs_error", avp[0])
+
+        # Verify Admin Dashboard & AI Control Center render new demand model comparison & prep UI cleanly
+        with self.client.session_transaction() as sess:
+            sess["user_id"] = 1
+            sess["user_role"] = "admin"
+        dash_res = self.client.get("/admin/dashboard")
+        self.assertEqual(dash_res.status_code, 200)
+        self.assertIn(b"Model Comparison", dash_res.data)
+        self.assertIn(b"Actual vs. Predicted Demand", dash_res.data)
+
+        ai_res = self.client.get("/admin/ai-control-center")
+        self.assertEqual(ai_res.status_code, 200)
+        self.assertIn(b"Per-Food-Item Backtest Error", ai_res.data)
 
     def test_02_crowd_calibration_brier_and_independent_observations(self):
         obs = crowd_predictor.record_crowd_observation("12:30 - 01:00", observed_headcount=45, observed_queue_length=10, observer_id=3, notes="Lunch audit")
@@ -91,9 +123,25 @@ class MealPe2AdvancedTests(unittest.TestCase):
         self.assertEqual(len(slots), len(crowd_predictor.TIME_SLOTS))
         for s in slots:
             self.assertAlmostEqual(sum(s["class_probabilities"].values()), 1.0, delta=0.02)
+            self.assertIn("expected_wait_mins", s)
+            self.assertIn("is_overloaded", s)
+
+        stf = crowd_predictor.get_staffing_recommendations(datetime.date.today())
+        self.assertTrue(stf["advisory_only"])
+        self.assertIsInstance(stf["recommendations"], list)
 
         meta = model_registry.get_model_metadata("crowd_prediction")
         self.assertIn("brier_score", meta["metrics"])
+        self.assertIn("macro_f1", meta["metrics"])
+        self.assertIn("label_audit", meta["dataset_info"])
+        self.assertIn("advance_forecast_metrics", meta["extra"])
+
+        with self.client.session_transaction() as sess:
+            sess["user_id"] = 3
+            sess["user_role"] = "staff"
+        kds_res = self.client.get("/staff/dashboard")
+        self.assertEqual(kds_res.status_code, 200)
+        self.assertIn(b"Advisory Kitchen & Staffing Guidance", kds_res.data)
 
     def test_03_recsys_interactions_diversity_and_coverage(self):
         recommendation_engine.record_interaction(student_id=6, food_id=14, event_type="click", position=1)
@@ -119,6 +167,31 @@ class MealPe2AdvancedTests(unittest.TestCase):
         self.assertIn("Taste", res_mix["aspect_sentiments"])
         self.assertIn("Waiting Time", res_mix["aspect_sentiments"])
 
+        # Idiom, negation, and typo resilience tests
+        res_idiom = feedback_analyzer.analyze_detailed("Chef accommodated my less spicy request without any issue", rating=5)
+        self.assertEqual(res_idiom["sentiment"], "POSITIVE")
+
+        res_wait = feedback_analyzer.analyze_detailed("Did not have to wait at all pickup pin worked instantly", rating=5)
+        self.assertEqual(res_wait["sentiment"], "POSITIVE")
+
+        res_clean = feedback_analyzer.analyze_detailed("Clealiness around trash bins was poor and smelled bad", rating=2)
+        self.assertEqual(res_clean["primary_aspect"], "Cleanliness")
+        self.assertEqual(res_clean["sentiment"], "NEGATIVE")
+
+        # Multi-aspect feedback persistence and aggregation
+        with self.client.session_transaction() as sess:
+            sess["user_id"] = 6
+            sess["user_role"] = "student"
+        fb_res = self.client.post("/student/feedback", data={
+            "rating": 4,
+            "comment": "Delicious masala dosa taste though waiting time was a bit slow",
+        })
+        self.assertEqual(fb_res.status_code, 302)
+        analytics = feedback_analyzer.get_feedback_analytics()
+        aspects_seen = {row["aspect"] for row in analytics["aspect_breakdown"]}
+        self.assertIn("Taste", aspects_seen)
+        self.assertIn("Waiting Time", aspects_seen)
+
         meta = model_registry.get_model_metadata("sentiment_analysis")
         self.assertIn("aspect_per_class", meta["metrics"])
         self.assertIn("error_analysis", meta["extra"])
@@ -126,6 +199,34 @@ class MealPe2AdvancedTests(unittest.TestCase):
     def test_05_rescue_experiments_safety_and_inventory_safety_stock(self):
         inv = inventory_service.get_all_inventory_with_ai_insights()
         self.assertIn("safety_stock", inv["items"][0])
+
+        # Verify 100% BOM coverage across all food_items and diversified supplier_lead_days
+        unmapped = query_db("SELECT id FROM food_items WHERE id NOT IN (SELECT DISTINCT food_id FROM food_ingredient_map)") or []
+        self.assertEqual(len(unmapped), 0)
+        leads = {int(it.get("supplier_lead_days") or 2) for it in inv["items"]}
+        self.assertGreaterEqual(len(leads), 2)
+
+        # Verify proactive surplus creation from staff dashboard preserves 10% policy
+        with self.client.session_transaction() as sess:
+            sess["user_id"] = 3
+            sess["user_role"] = "staff"
+        surplus_res = self.client.post("/staff/rescue/create-surplus", data={
+            "food_id": 1,
+            "quantity": 1,
+            "safety_notes": "Fresh batch test surplus",
+        })
+        self.assertEqual(surplus_res.status_code, 302)
+        proactive_offers = query_db("SELECT * FROM food_rescue_offers WHERE original_order_id IS NULL AND food_id = 1") or []
+        self.assertGreaterEqual(len(proactive_offers), 1)
+        self.assertEqual(int(proactive_offers[0]["discount_percent"]), 10)
+        self.assertEqual(int(proactive_offers[0]["safety_verified"]), 1)
+
+        # Verify recommendation interaction telemetry endpoint
+        with self.client.session_transaction() as sess:
+            sess["user_id"] = 6
+            sess["user_role"] = "student"
+        int_res = self.client.post("/api/recommendations/interact", json={"food_id": 2, "event_type": "cart_add", "position": 1})
+        self.assertEqual(int_res.status_code, 200)
 
         timing = rescue_optimizer.evaluate_rescue_offer_timing(food_id=1)
         self.assertIn("strategy_variant", timing)
@@ -143,6 +244,10 @@ class MealPe2AdvancedTests(unittest.TestCase):
 
         q_status = prep_time_predictor.get_queue_status_and_recommendations()
         self.assertIn("at_risk_orders", q_status)
+        self.assertIn("is_overloaded", q_status)
+        self.assertIn("wait_comparison_rows", q_status)
+        wait_meta = model_registry.get_model_metadata("prep_time_prediction")
+        self.assertGreaterEqual(len(wait_meta["extra"].get("model_comparison", [])), 3)
 
         # 2. Decision Support generation & human-in-the-loop approval
         decs = decision_support.generate_and_sync_recommendations()
@@ -172,9 +277,12 @@ class MealPe2AdvancedTests(unittest.TestCase):
         # 1. Unauthenticated /api/admin/retrain-status denied
         self.assertEqual(self.client.get("/api/admin/retrain-status").status_code, 401)
 
-        # 2. Authenticated browser POST with TESTING=False without CSRF token blocked (403)
+        # 2. Authenticated + pre-session browser POST with TESTING=False without CSRF token blocked (403)
         self.app.config["TESTING"] = False
         try:
+            pre_sess_bad = self.client.post("/auth/login", data={"email": "student@smartcanteen.edu", "password": "x"})
+            self.assertEqual(pre_sess_bad.status_code, 403)
+
             with self.client.session_transaction() as sess:
                 sess["user_id"] = 1
                 sess["user_role"] = "admin"
@@ -190,6 +298,16 @@ class MealPe2AdvancedTests(unittest.TestCase):
             self.assertEqual(good_res.status_code, 302)
         finally:
             self.app.config["TESTING"] = True
+
+        # 3. Negative and excessive wallet top-up amounts rejected safely
+        before = float(query_db("SELECT wallet_balance FROM users WHERE id = 6", one=True)["wallet_balance"])
+        with self.client.session_transaction() as sess:
+            sess["user_id"] = 6
+            sess["user_role"] = "student"
+        self.client.post("/auth/profile", data={"name": "Student Six", "topup_amount": "-250"})
+        self.client.post("/auth/profile", data={"name": "Student Six", "topup_amount": "999999"})
+        after = float(query_db("SELECT wallet_balance FROM users WHERE id = 6", one=True)["wallet_balance"])
+        self.assertAlmostEqual(before, after, places=2)
 
 
 if __name__ == "__main__":

@@ -166,6 +166,7 @@ CREATE TABLE IF NOT EXISTS feedback (
     order_id INT NULL,
     rating INT NOT NULL DEFAULT 5,
     aspect VARCHAR(50) DEFAULT 'General',
+    aspects_detected_json TEXT NULL,
     sentiment VARCHAR(20) DEFAULT 'POSITIVE',
     comment TEXT NOT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -214,7 +215,7 @@ CREATE TABLE IF NOT EXISTS ai_predictions (
 -- 15. Food Rescue Offers Table (Anti-Waste Flash Deals)
 CREATE TABLE IF NOT EXISTS food_rescue_offers (
     id INT AUTO_INCREMENT PRIMARY KEY,
-    original_order_id INT NOT NULL,
+    original_order_id INT NULL,
     original_student_id INT NOT NULL,
     food_id INT NOT NULL,
     food_name VARCHAR(120),

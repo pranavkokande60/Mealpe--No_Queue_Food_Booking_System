@@ -169,6 +169,19 @@ class CartManager {
     }
   }
 
+  trackRecInteraction(foodId, eventType, position = 0) {
+    if (!foodId) return;
+    fetch('/api/recommendations/interact', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        food_id: parseInt(foodId, 10),
+        event_type: eventType,
+        position: parseInt(position, 10) || 0,
+      }),
+    }).catch(() => {});
+  }
+
   initEventListeners() {
     document.addEventListener('click', (e) => {
       const btn = e.target.closest('.btn-add-to-cart');
@@ -181,7 +194,20 @@ class CartManager {
           is_veg: parseInt(btn.dataset.veg)
         };
         this.addItem(item);
+        const pos = parseInt(btn.dataset.position || 0, 10);
+        this.trackRecInteraction(item.id, 'cart_add', pos);
+        return;
       }
+      const card = e.target.closest('.food-card[data-rec-id]');
+      if (card) {
+        this.trackRecInteraction(card.dataset.recId, 'click', card.dataset.recPosition || 0);
+      }
+    });
+
+    // Log recommendation impressions for rendered cards once per page load
+    const recCards = document.querySelectorAll('.food-card[data-rec-id][data-rec-source="ai-pick"]');
+    recCards.forEach((card) => {
+      this.trackRecInteraction(card.dataset.recId, 'impression', card.dataset.recPosition || 0);
     });
   }
 }

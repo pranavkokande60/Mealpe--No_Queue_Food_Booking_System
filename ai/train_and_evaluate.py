@@ -164,8 +164,8 @@ def _format_markdown_report(report: dict) -> str:
         "| Model | Baseline | Improved | Evaluation Protocol & Source |",
         "|---|---|---|---|",
         (
-            f"| **Demand Forecasting** | {dem_b.get('algorithm')} (R²={dem_b.get('r2')}, MAE={dem_b.get('mae')}, RMSE={dem_b.get('rmse')}, MAPE={dem_b.get('mape')}%) "
-            f"| {dem_m.get('algorithm')} (R²={dem_m.get('r2')}, MAE={dem_m.get('mae')}, RMSE={dem_m.get('rmse')}, MAPE={dem_m.get('mape')}%) "
+            f"| **Demand Forecasting** | {dem_b.get('algorithm')} (R²={dem_b.get('r2')}, MAE={dem_b.get('mae')}, RMSE={dem_b.get('rmse')}, WAPE={dem_b.get('wape')}%) "
+            f"| {dem_m.get('algorithm')} (R²={dem_m.get('r2')}, MAE={dem_m.get('mae')}, RMSE={dem_m.get('rmse')}, WAPE={dem_m.get('wape')}%) "
             f"| {dem_m.get('validation_protocol')}; source: `{dem.get('dataset_info', {}).get('source')}` |"
         ),
         (

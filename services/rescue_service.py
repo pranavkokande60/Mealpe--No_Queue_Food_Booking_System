@@ -221,10 +221,101 @@ class RescueService:
             SELECT ro.*, f.image_url, f.is_veg, o.order_number
             FROM food_rescue_offers ro
             JOIN food_items f ON ro.food_id = f.id
-            JOIN orders o ON ro.original_order_id = o.id
+            LEFT JOIN orders o ON ro.original_order_id = o.id
             WHERE ro.offer_status = 'PENDING_SAFETY_CHECK'
             ORDER BY ro.created_at ASC
         """) or []
+
+    def create_proactive_surplus_offer(
+        self,
+        food_id: int,
+        staff_user_id: int,
+        quantity: int = 1,
+        notes: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Publishes a staff-verified proactive surplus Food Rescue deal from unsold prepared stock,
+        preserving the mandatory 10% Food Rescue discount policy & stock deduction.
+        """
+        from ai.rescue_optimizer import rescue_optimizer
+
+        staff = query_db("SELECT id, name, role FROM users WHERE id = %s", (staff_user_id,), one=True)
+        if not staff or staff["role"] not in ("staff", "admin"):
+            raise PermissionError("Only authorized kitchen staff or admins can publish proactive surplus deals.")
+
+        if quantity < 1:
+            raise ValueError("Surplus quantity must be at least 1.")
+
+        food = query_db("SELECT * FROM food_items WHERE id = %s", (food_id,), one=True)
+        if not food:
+            raise ValueError("Food item not found.")
+
+        if int(food.get("stock_quantity") or 0) < quantity:
+            raise ValueError(f"Insufficient stock to publish {quantity} surplus units for {food['name']}.")
+
+        now = datetime.datetime.now()
+        timing = rescue_optimizer.evaluate_rescue_offer_timing(int(food_id), now=now)
+        rec_window = int(timing.get("recommended_window_minutes", self.DEFAULT_EXPIRY_MINUTES))
+        pred_prob = float(timing.get("predicted_claim_prob", 0.72))
+        strategy_variant = timing.get("strategy_variant", "adaptive_bayesian")
+
+        expires_at_str = (now + datetime.timedelta(minutes=rec_window)).strftime("%Y-%m-%d %H:%M:%S")
+        orig_price = float(food["price"])
+        discount_pct = self.DEFAULT_DISCOUNT_PERCENT
+        rescue_price = round(orig_price * (1.0 - (discount_pct / 100.0)), 2)
+
+        with db_transaction():
+            updated = execute_db("""
+                UPDATE food_items
+                SET stock_quantity = GREATEST(0, stock_quantity - %s),
+                    is_available = CASE WHEN stock_quantity - %s <= 0 THEN 0 ELSE is_available END
+                WHERE id = %s AND stock_quantity >= %s
+            """, (quantity, quantity, food_id, quantity))
+            if updated == 0:
+                raise ValueError("Concurrent stock update conflict; please retry.")
+
+            offer_id = execute_db("""
+                INSERT INTO food_rescue_offers
+                (original_order_id, original_student_id, food_id, food_name, quantity_available, quantity_claimed,
+                 original_price, rescue_price, discount_percent, offer_status, collection_point, expires_at,
+                 safety_verified, safety_verified_by, safety_verified_at, safety_notes,
+                 predicted_claim_prob, recommended_window_minutes, strategy_variant, created_at)
+                VALUES (NULL, %s, %s, %s, %s, 0, %s, %s, %s, 'AVAILABLE', 'College Canteen Central Counter', %s,
+                        1, %s, NOW(), %s, %s, %s, %s, NOW())
+            """, (
+                staff_user_id,
+                food_id,
+                food["name"],
+                quantity,
+                orig_price,
+                rescue_price,
+                discount_pct,
+                expires_at_str,
+                staff_user_id,
+                notes or f"Proactive kitchen surplus verified by {staff['name']}",
+                pred_prob,
+                rec_window,
+                strategy_variant,
+            ))
+
+        self._broadcast_offers_to_peers(
+            [{
+                "food_name": food["name"],
+                "rescue_price": rescue_price,
+                "original_price": orig_price,
+                "discount_percent": discount_pct,
+            }],
+            exclude_student_id=staff_user_id,
+        )
+        return {
+            "success": True,
+            "offer_id": offer_id,
+            "food_name": food["name"],
+            "quantity_available": quantity,
+            "rescue_price": rescue_price,
+            "status": "AVAILABLE",
+            "safety_verified": True,
+        }
 
     def get_active_offers(self) -> List[Dict[str, Any]]:
         """Retrieves all active, non-expired, staff-safety-verified Food Rescue Offers."""

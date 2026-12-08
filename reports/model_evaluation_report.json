@@ -1,138 +1,592 @@
 {
-  "generated_at": "2026-12-08T11:34:13",
+  "generated_at": "2026-12-08T12:22:30",
   "database_backend": "postgres",
   "models": {
     "demand_forecasting": {
-      "version": "3.0.0",
+      "version": "3.1.0",
       "algorithm": "HistGradientBoostingRegressor",
       "hyperparameters": {
-        "max_iter": 120,
-        "learning_rate": 0.05,
-        "max_depth": 6
+        "max_iter": 80,
+        "learning_rate": 0.04,
+        "max_depth": 3,
+        "l2_regularization": 1.0,
+        "min_samples_leaf": 10
       },
       "dataset_info": {
-        "source": "hybrid_real_plus_bootstrap",
+        "source": "real_db_strict",
         "real_days": 10,
         "real_order_item_rows": 39,
-        "total_panel_rows": 1500,
-        "date_start": "2026-10-10",
+        "real_panel_rows": 250,
+        "bootstrap_panel_rows": 0,
+        "total_panel_rows": 250,
+        "date_start": "2026-10-07",
         "date_end": "2026-12-08",
-        "note": "Active DB has 10 order days (<14); bootstrap gap-fill clearly isolated from real observed metrics",
-        "walk_forward_folds": 3,
-        "walk_forward_eval_samples": 675
+        "data_quality": {
+          "total_orders_inspected": 111,
+          "cancelled_orders_excluded": 40,
+          "raw_order_lines_inspected": 160,
+          "missing_value_rows_dropped": 0,
+          "non_positive_qty_dropped": 0,
+          "invalid_or_future_timestamps_dropped": 0,
+          "duplicate_order_lines_merged": 0,
+          "clean_daily_item_records": 39,
+          "distinct_real_days": 10,
+          "has_sufficient_real_history": false,
+          "sufficiency_status": "LIMITED_REAL_HISTORY",
+          "sufficiency_message": "Limited historical coverage (10 active operating days < 14-day threshold; single-session variance may affect generalization)."
+        },
+        "note": "100% real DB observations (10 operating days, 250 food-day rows; zero synthetic evaluation targets).",
+        "train_days": 6,
+        "validation_days": 2,
+        "test_days": 2,
+        "train_samples": 150,
+        "validation_samples": 50,
+        "test_samples": 50,
+        "walk_forward_folds": 5,
+        "bootstrap_rows_in_eval": 0
       },
       "metrics": {
         "algorithm": "HistGradientBoostingRegressor",
         "hyperparameters": {
-          "max_iter": 120,
-          "learning_rate": 0.05,
-          "max_depth": 6
+          "max_iter": 80,
+          "learning_rate": 0.04,
+          "max_depth": 3,
+          "l2_regularization": 1.0,
+          "min_samples_leaf": 10
         },
-        "validation_protocol": "3-fold Walk-Forward Expanding",
-        "cv_rmse": 6.1523,
-        "r2": 0.5986,
-        "mae": 2.017,
-        "rmse": 3.1236,
-        "mape": 19.42
+        "validation_protocol": "Chronological Train/Val/Test (6/2/2d) + 5-fold Walk-Forward",
+        "val_rmse": 1.7509,
+        "val_mae": 1.1428,
+        "r2": 0.2876,
+        "mae": 0.5023,
+        "rmse": 1.6553,
+        "wape": 114.16,
+        "mape": 84.5,
+        "walk_forward_r2": 0.0567,
+        "walk_forward_mae": 0.7413,
+        "walk_forward_rmse": 1.6692,
+        "walk_forward_wape": 109.02
       },
       "baseline_metrics": {
         "algorithm": "Baseline RandomForestRegressor (5 static features)",
-        "r2": 0.6882,
-        "mae": 1.8772,
-        "rmse": 2.753,
-        "mape": 16.46
+        "r2": 0.42,
+        "mae": 0.53,
+        "rmse": 1.4936,
+        "wape": 120.45,
+        "mape": 80.03,
+        "walk_forward_rmse": 2.3141,
+        "walk_forward_mae": 1.0274,
+        "walk_forward_wape": 151.09
       },
       "observed_only_metrics": {
-        "observed_eval_samples": 25,
-        "mae": 3.428,
-        "rmse": 3.6334
+        "observed_eval_samples": 50,
+        "r2": 0.2876,
+        "mae": 0.5023,
+        "rmse": 1.6553,
+        "wape": 114.16,
+        "mape": 84.5
       },
       "model_comparison": [
         {
           "algorithm": "RandomForestRegressor",
           "hyperparameters": {
             "n_estimators": 120,
-            "max_depth": 12,
-            "min_samples_leaf": 4
+            "max_depth": 10,
+            "min_samples_leaf": 2
           },
-          "validation_protocol": "3-fold Walk-Forward Expanding",
-          "cv_rmse": 5.5419,
-          "r2": 0.4701,
-          "mae": 2.2825,
-          "rmse": 3.5887,
-          "mape": 19.83
+          "validation_protocol": "Chronological Train/Val/Test (6/2/2d) + 5-fold Walk-Forward",
+          "val_rmse": 1.8448,
+          "val_mae": 1.2366,
+          "r2": 0.3339,
+          "mae": 0.7296,
+          "rmse": 1.6007,
+          "wape": 165.81,
+          "mape": 66.72,
+          "walk_forward_r2": -0.0557,
+          "walk_forward_mae": 0.8416,
+          "walk_forward_rmse": 1.7658,
+          "walk_forward_wape": 123.76
         },
         {
           "algorithm": "GradientBoostingRegressor",
           "hyperparameters": {
-            "n_estimators": 120,
-            "learning_rate": 0.08,
-            "max_depth": 3
+            "n_estimators": 80,
+            "learning_rate": 0.04,
+            "max_depth": 2,
+            "min_samples_leaf": 5
           },
-          "validation_protocol": "3-fold Walk-Forward Expanding",
-          "cv_rmse": 5.9512,
-          "r2": 0.3022,
-          "mae": 2.8899,
-          "rmse": 4.1183,
-          "mape": 29.72
+          "validation_protocol": "Chronological Train/Val/Test (6/2/2d) + 5-fold Walk-Forward",
+          "val_rmse": 1.7938,
+          "val_mae": 1.2214,
+          "r2": 0.1895,
+          "mae": 0.7989,
+          "rmse": 1.7656,
+          "wape": 181.58,
+          "mape": 57.6,
+          "walk_forward_r2": 0.0935,
+          "walk_forward_mae": 0.853,
+          "walk_forward_rmse": 1.6363,
+          "walk_forward_wape": 125.44
         },
         {
           "algorithm": "HistGradientBoostingRegressor",
           "hyperparameters": {
-            "max_iter": 120,
-            "learning_rate": 0.05,
-            "max_depth": 6
+            "max_iter": 80,
+            "learning_rate": 0.04,
+            "max_depth": 3,
+            "l2_regularization": 1.0,
+            "min_samples_leaf": 10
           },
-          "validation_protocol": "3-fold Walk-Forward Expanding",
-          "cv_rmse": 6.1523,
-          "r2": 0.5986,
-          "mae": 2.017,
-          "rmse": 3.1236,
-          "mape": 19.42
+          "validation_protocol": "Chronological Train/Val/Test (6/2/2d) + 5-fold Walk-Forward",
+          "val_rmse": 1.7509,
+          "val_mae": 1.1428,
+          "r2": 0.2876,
+          "mae": 0.5023,
+          "rmse": 1.6553,
+          "wape": 114.16,
+          "mape": 84.5,
+          "walk_forward_r2": 0.0567,
+          "walk_forward_mae": 0.7413,
+          "walk_forward_rmse": 1.6692,
+          "walk_forward_wape": 109.02
         }
       ],
-      "feature_importances": {},
-      "residual_std": 2.96
+      "skipped_models": [
+        {
+          "algorithm": "XGBRegressor",
+          "reason": "xgboost package not installed in active environment"
+        }
+      ],
+      "feature_evaluation": [
+        {
+          "feature_group": "Static Baseline (5 feats)",
+          "num_features": 5,
+          "r2": 0.2583,
+          "mae": 0.6084,
+          "rmse": 1.6891,
+          "wape": 138.27,
+          "mape": 87.89
+        },
+        {
+          "feature_group": "Calendar + Events + Bookings + Price/Promo",
+          "num_features": 16,
+          "r2": 0.3576,
+          "mae": 0.5678,
+          "rmse": 1.5719,
+          "wape": 129.06,
+          "mape": 80.98
+        },
+        {
+          "feature_group": "Full Engineered Features (+ Lags, Rolling & Trends)",
+          "num_features": 25,
+          "r2": 0.2876,
+          "mae": 0.5023,
+          "rmse": 1.6553,
+          "wape": 114.16,
+          "mape": 84.5
+        }
+      ],
+      "per_item_evaluation": [
+        {
+          "food_id": 1,
+          "food_name": "Masala Dosa",
+          "test_days": 2,
+          "actual_total": 10.0,
+          "predicted_total": 4.29,
+          "bias": -2.855,
+          "mae": 5.0,
+          "rmse": 5.7578,
+          "wape": 100.0
+        },
+        {
+          "food_id": 18,
+          "food_name": "Signature Cold Coffee with Ice Cream",
+          "test_days": 2,
+          "actual_total": 10.0,
+          "predicted_total": 4.2,
+          "bias": -2.898,
+          "mae": 5.0,
+          "rmse": 5.7793,
+          "wape": 100.0
+        },
+        {
+          "food_id": 23,
+          "food_name": "Chocolate Brownie with Fudge",
+          "test_days": 2,
+          "actual_total": 1.0,
+          "predicted_total": 0.2,
+          "bias": -0.402,
+          "mae": 0.4024,
+          "rmse": 0.569,
+          "wape": 80.47
+        },
+        {
+          "food_id": 5,
+          "food_name": "Mumbai Vada Pav",
+          "test_days": 2,
+          "actual_total": 1.0,
+          "predicted_total": 0.0,
+          "bias": -0.5,
+          "mae": 0.5,
+          "rmse": 0.7071,
+          "wape": 100.0
+        },
+        {
+          "food_id": 2,
+          "food_name": "Steamed Idli Sambar (2 pcs)",
+          "test_days": 2,
+          "actual_total": 0.0,
+          "predicted_total": 1.75,
+          "bias": 0.877,
+          "mae": 0.8765,
+          "rmse": 0.8765,
+          "wape": 0.0
+        },
+        {
+          "food_id": 10,
+          "food_name": "Crispy French Fries (Peri-Peri)",
+          "test_days": 2,
+          "actual_total": 0.0,
+          "predicted_total": 1.14,
+          "bias": 0.572,
+          "mae": 0.5724,
+          "rmse": 0.5724,
+          "wape": 0.0
+        },
+        {
+          "food_id": 15,
+          "food_name": "Paneer Butter Masala with 2 Naan",
+          "test_days": 2,
+          "actual_total": 0.0,
+          "predicted_total": 0.31,
+          "bias": 0.154,
+          "mae": 0.1544,
+          "rmse": 0.1607,
+          "wape": 0.0
+        },
+        {
+          "food_id": 12,
+          "food_name": "Farmhouse Cheesy Pizza (8 inch)",
+          "test_days": 2,
+          "actual_total": 0.0,
+          "predicted_total": 0.09,
+          "bias": 0.045,
+          "mae": 0.0447,
+          "rmse": 0.0447,
+          "wape": 0.0
+        },
+        {
+          "food_id": 16,
+          "food_name": "Chole Bhature (2 pcs)",
+          "test_days": 2,
+          "actual_total": 0.0,
+          "predicted_total": 0.01,
+          "bias": 0.007,
+          "mae": 0.0074,
+          "rmse": 0.0074,
+          "wape": 0.0
+        },
+        {
+          "food_id": 3,
+          "food_name": "Crispy Medu Vada (2 pcs)",
+          "test_days": 2,
+          "actual_total": 0.0,
+          "predicted_total": 0.0,
+          "bias": 0.0,
+          "mae": 0.0,
+          "rmse": 0.0,
+          "wape": 0.0
+        },
+        {
+          "food_id": 4,
+          "food_name": "Poha with Sev & Peanuts",
+          "test_days": 2,
+          "actual_total": 0.0,
+          "predicted_total": 0.0,
+          "bias": 0.0,
+          "mae": 0.0,
+          "rmse": 0.0,
+          "wape": 0.0
+        },
+        {
+          "food_id": 6,
+          "food_name": "Punjabi Samosa (2 pcs)",
+          "test_days": 2,
+          "actual_total": 0.0,
+          "predicted_total": 0.0,
+          "bias": 0.0,
+          "mae": 0.0,
+          "rmse": 0.0,
+          "wape": 0.0
+        },
+        {
+          "food_id": 7,
+          "food_name": "Kolhapuri Misal Pav",
+          "test_days": 2,
+          "actual_total": 0.0,
+          "predicted_total": 0.0,
+          "bias": 0.0,
+          "mae": 0.0,
+          "rmse": 0.0,
+          "wape": 0.0
+        },
+        {
+          "food_id": 8,
+          "food_name": "Grilled Cheese Sandwich",
+          "test_days": 2,
+          "actual_total": 0.0,
+          "predicted_total": 0.0,
+          "bias": 0.0,
+          "mae": 0.0,
+          "rmse": 0.0,
+          "wape": 0.0
+        },
+        {
+          "food_id": 9,
+          "food_name": "Paneer Tikka Kathi Roll",
+          "test_days": 2,
+          "actual_total": 0.0,
+          "predicted_total": 0.0,
+          "bias": 0.0,
+          "mae": 0.0,
+          "rmse": 0.0,
+          "wape": 0.0
+        },
+        {
+          "food_id": 11,
+          "food_name": "Cheesy Veg Burger",
+          "test_days": 2,
+          "actual_total": 0.0,
+          "predicted_total": 0.0,
+          "bias": 0.0,
+          "mae": 0.0,
+          "rmse": 0.0,
+          "wape": 0.0
+        },
+        {
+          "food_id": 13,
+          "food_name": "Hyderabadi Veg Dum Biryani",
+          "test_days": 2,
+          "actual_total": 0.0,
+          "predicted_total": 0.0,
+          "bias": 0.0,
+          "mae": 0.0,
+          "rmse": 0.0,
+          "wape": 0.0
+        },
+        {
+          "food_id": 14,
+          "food_name": "Special Deluxe Student Thali",
+          "test_days": 2,
+          "actual_total": 0.0,
+          "predicted_total": 0.0,
+          "bias": 0.0,
+          "mae": 0.0,
+          "rmse": 0.0,
+          "wape": 0.0
+        },
+        {
+          "food_id": 17,
+          "food_name": "Dal Khichdi with Desi Ghee",
+          "test_days": 2,
+          "actual_total": 0.0,
+          "predicted_total": 0.0,
+          "bias": 0.0,
+          "mae": 0.0,
+          "rmse": 0.0,
+          "wape": 0.0
+        },
+        {
+          "food_id": 19,
+          "food_name": "Special Masala Chai (Kulhad)",
+          "test_days": 2,
+          "actual_total": 0.0,
+          "predicted_total": 0.0,
+          "bias": 0.0,
+          "mae": 0.0,
+          "rmse": 0.0,
+          "wape": 0.0
+        },
+        {
+          "food_id": 20,
+          "food_name": "Sweet Punjabi Mango Lassi",
+          "test_days": 2,
+          "actual_total": 0.0,
+          "predicted_total": 0.0,
+          "bias": 0.0,
+          "mae": 0.0,
+          "rmse": 0.0,
+          "wape": 0.0
+        },
+        {
+          "food_id": 21,
+          "food_name": "Fresh Mint Lemonade (Mojito)",
+          "test_days": 2,
+          "actual_total": 0.0,
+          "predicted_total": 0.0,
+          "bias": 0.0,
+          "mae": 0.0,
+          "rmse": 0.0,
+          "wape": 0.0
+        },
+        {
+          "food_id": 22,
+          "food_name": "Hot Gulab Jamun (2 pcs)",
+          "test_days": 2,
+          "actual_total": 0.0,
+          "predicted_total": 0.0,
+          "bias": 0.0,
+          "mae": 0.0,
+          "rmse": 0.0,
+          "wape": 0.0
+        },
+        {
+          "food_id": 24,
+          "food_name": "Power Combo: 2 Vada Pav + Cold Coffee",
+          "test_days": 2,
+          "actual_total": 0.0,
+          "predicted_total": 0.0,
+          "bias": 0.0,
+          "mae": 0.0,
+          "rmse": 0.0,
+          "wape": 0.0
+        },
+        {
+          "food_id": 25,
+          "food_name": "Lunch Combo: Biryani + Cold Drink + Gulab Jamun",
+          "test_days": 2,
+          "actual_total": 0.0,
+          "predicted_total": 0.0,
+          "bias": 0.0,
+          "mae": 0.0,
+          "rmse": 0.0,
+          "wape": 0.0
+        }
+      ],
+      "oos_daily_history": [
+        {
+          "date": "2026-10-23",
+          "split": "Validation",
+          "actual_units": 1,
+          "predicted_units": 6.6,
+          "forecast_error": -5.61,
+          "abs_error": 5.61,
+          "wape_pct": 561.0
+        },
+        {
+          "date": "2026-11-04",
+          "split": "Validation",
+          "actual_units": 61,
+          "predicted_units": 24.3,
+          "forecast_error": 36.69,
+          "abs_error": 36.69,
+          "wape_pct": 60.1
+        },
+        {
+          "date": "2026-11-10",
+          "split": "Held-Out Test",
+          "actual_units": 2,
+          "predicted_units": 6.1,
+          "forecast_error": -4.14,
+          "abs_error": 4.14,
+          "wape_pct": 207.0
+        },
+        {
+          "date": "2026-12-08",
+          "split": "Held-Out Test",
+          "actual_units": 20,
+          "predicted_units": 5.9,
+          "forecast_error": 14.14,
+          "abs_error": 14.14,
+          "wape_pct": 70.7
+        }
+      ],
+      "feature_importances": {
+        "lag_7d": 0.7791,
+        "food_id": 0.1453,
+        "recent_trend_ratio": 0.0501,
+        "rolling_7d_mean": 0.025,
+        "rolling_3d_mean": 0.0003,
+        "price": 0.0001,
+        "prep_time_minutes": 0.0001,
+        "category_id": 0.0,
+        "is_veg": 0.0,
+        "day_of_week": 0.0,
+        "is_weekend": 0.0,
+        "dow_sin": 0.0,
+        "dow_cos": 0.0,
+        "is_holiday": 0.0,
+        "is_exam": 0.0,
+        "is_special_event": 0.0,
+        "calendar_multiplier": 0.0,
+        "advance_bookings": 0.0,
+        "prior_promo_rate": 0.0,
+        "active_coupon_count": 0.0,
+        "lag_1d": 0.0,
+        "lag_3d": 0.0,
+        "rolling_14d_mean": 0.0,
+        "rolling_7d_std": 0.0,
+        "prior_expanding_mean": 0.0
+      },
+      "shap_enabled": true,
+      "residual_std": 1.643
     },
     "crowd_prediction": {
-      "version": "3.0.0",
+      "version": "3.1.0",
       "algorithm": "Calibrated GradientBoostingClassifier",
       "dataset_info": {
-        "source": "real_db_proxy_plus_observations",
-        "observed_orders_used": 69,
+        "source": "real_db_proxy_only",
+        "observed_orders_used": 71,
         "observed_days": 10,
         "independent_observations_count": 0,
+        "proxy_rule_rows": 220,
         "observed_slot_rows": 220,
         "prior_rows_added": 0,
         "total_rows": 220,
-        "note": "Chronological day-grouped validation; 0 independent headcount observations + transactional timestamps",
+        "label_audit": {
+          "independent_observations_count": 0,
+          "proxy_rule_rows": 220,
+          "synthetic_prior_rows": 0,
+          "independent_coverage_pct": 0.0,
+          "are_labels_rule_generated": true,
+          "proxy_rule_circularity_warning": "Active DB has 0 independent crowd_observations; labels derive from _density_score_to_label over orders/portions/bookings, so held-out proxy accuracy approximates that rule rather than physical headcount.",
+          "audit_summary": "0 independent physical crowd observations (0.0% of observed slots); 220 slots labeled via deterministic transactional proxy rule (_density_score_to_label)."
+        },
+        "note": "0 independent physical crowd observations (0.0% of observed slots); 220 slots labeled via deterministic transactional proxy rule (_density_score_to_label).",
         "train_rows": 154,
         "test_rows": 66
       },
       "metrics": {
         "algorithm": "GradientBoostingClassifier",
         "validation_protocol": "Chronological Day-Grouped Holdout",
-        "accuracy": 0.9394,
-        "precision": 0.9282,
-        "recall": 0.9394,
-        "f1_score": 0.9192,
-        "brier_score": 0.091,
+        "accuracy": 0.9848,
+        "precision": 0.9722,
+        "recall": 0.9848,
+        "f1_score": 0.978,
+        "macro_f1": 0.7273,
+        "per_class_recall": {
+          "LOW": 1.0,
+          "MEDIUM": 1.0,
+          "HIGH": 0.0,
+          "VERY HIGH": 1.0
+        },
+        "brier_score": 0.0303,
         "confusion_matrix": [
           [
-            58,
+            57,
             0,
             0,
             0
           ],
           [
-            3,
-            1,
+            0,
+            5,
             0,
             0
           ],
           [
-            1,
             0,
+            1,
             0,
             0
           ],
@@ -152,20 +606,27 @@
       },
       "baseline_metrics": {
         "algorithm": "Baseline RandomForestClassifier (6 features)",
-        "accuracy": 0.8485,
-        "precision": 0.7689,
-        "recall": 0.8485,
-        "f1_score": 0.8068,
-        "brier_score": 0.2668,
+        "accuracy": 0.8333,
+        "precision": 0.7422,
+        "recall": 0.8333,
+        "f1_score": 0.7851,
+        "macro_f1": 0.2273,
+        "per_class_recall": {
+          "LOW": 0.9649,
+          "MEDIUM": 0.0,
+          "HIGH": 0.0,
+          "VERY HIGH": 0.0
+        },
+        "brier_score": 0.2971,
         "confusion_matrix": [
           [
-            56,
+            55,
             1,
             0,
             1
           ],
           [
-            4,
+            5,
             0,
             0,
             0
@@ -190,24 +651,78 @@
           "VERY HIGH"
         ]
       },
+      "advance_forecast_metrics": {
+        "accuracy": 0.8636,
+        "precision": 0.7459,
+        "recall": 0.8636,
+        "f1_score": 0.8004,
+        "macro_f1": 0.2317,
+        "per_class_recall": {
+          "LOW": 1.0,
+          "MEDIUM": 0.0,
+          "HIGH": 0.0,
+          "VERY HIGH": 0.0
+        },
+        "brier_score": 0.275,
+        "confusion_matrix": [
+          [
+            57,
+            0,
+            0,
+            0
+          ],
+          [
+            5,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            3,
+            0,
+            0,
+            0
+          ]
+        ],
+        "labels": [
+          "LOW",
+          "MEDIUM",
+          "HIGH",
+          "VERY HIGH"
+        ]
+      },
+      "independent_eval_metrics": null,
       "model_comparison": [
         {
           "algorithm": "RandomForestClassifier",
           "validation_protocol": "Chronological Day-Grouped Holdout",
-          "accuracy": 0.8788,
-          "precision": 0.7723,
-          "recall": 0.8788,
-          "f1_score": 0.8221,
-          "brier_score": 0.1435,
+          "accuracy": 0.9091,
+          "precision": 0.8268,
+          "recall": 0.9091,
+          "f1_score": 0.8659,
+          "macro_f1": 0.4875,
+          "per_class_recall": {
+            "LOW": 1.0,
+            "MEDIUM": 0.0,
+            "HIGH": 0.0,
+            "VERY HIGH": 1.0
+          },
+          "brier_score": 0.0879,
           "confusion_matrix": [
             [
-              58,
+              57,
               0,
               0,
               0
             ],
             [
-              4,
+              5,
               0,
               0,
               0
@@ -219,10 +734,10 @@
               0
             ],
             [
-              3,
               0,
               0,
-              0
+              0,
+              3
             ]
           ],
           "labels": [
@@ -235,27 +750,34 @@
         {
           "algorithm": "GradientBoostingClassifier",
           "validation_protocol": "Chronological Day-Grouped Holdout",
-          "accuracy": 0.9394,
-          "precision": 0.9282,
-          "recall": 0.9394,
-          "f1_score": 0.9192,
-          "brier_score": 0.091,
+          "accuracy": 0.9848,
+          "precision": 0.9722,
+          "recall": 0.9848,
+          "f1_score": 0.978,
+          "macro_f1": 0.7273,
+          "per_class_recall": {
+            "LOW": 1.0,
+            "MEDIUM": 1.0,
+            "HIGH": 0.0,
+            "VERY HIGH": 1.0
+          },
+          "brier_score": 0.0303,
           "confusion_matrix": [
             [
-              58,
+              57,
               0,
               0,
               0
             ],
             [
-              3,
-              1,
+              0,
+              5,
               0,
               0
             ],
             [
-              1,
               0,
+              1,
               0,
               0
             ],
@@ -274,22 +796,29 @@
           ]
         },
         {
-          "algorithm": "LogisticRegression",
+          "algorithm": "HistGradientBoostingClassifier",
           "validation_protocol": "Chronological Day-Grouped Holdout",
-          "accuracy": 0.9242,
-          "precision": 0.8545,
-          "recall": 0.9242,
-          "f1_score": 0.8879,
-          "brier_score": 0.1345,
+          "accuracy": 0.803,
+          "precision": 0.7383,
+          "recall": 0.803,
+          "f1_score": 0.7693,
+          "macro_f1": 0.2227,
+          "per_class_recall": {
+            "LOW": 0.9298,
+            "MEDIUM": 0.0,
+            "HIGH": 0.0,
+            "VERY HIGH": 0.0
+          },
+          "brier_score": 0.3333,
           "confusion_matrix": [
             [
-              58,
+              53,
               0,
               0,
-              0
+              4
             ],
             [
-              4,
+              5,
               0,
               0,
               0
@@ -301,10 +830,10 @@
               0
             ],
             [
+              3,
               0,
               0,
-              0,
-              3
+              0
             ]
           ],
           "labels": [
@@ -313,6 +842,60 @@
             "HIGH",
             "VERY HIGH"
           ]
+        },
+        {
+          "algorithm": "LogisticRegression",
+          "validation_protocol": "Chronological Day-Grouped Holdout",
+          "accuracy": 0.9091,
+          "precision": 0.8449,
+          "recall": 0.9091,
+          "f1_score": 0.8748,
+          "macro_f1": 0.5749,
+          "per_class_recall": {
+            "LOW": 1.0,
+            "MEDIUM": 0.0,
+            "HIGH": 1.0,
+            "VERY HIGH": 0.6667
+          },
+          "brier_score": 0.1171,
+          "confusion_matrix": [
+            [
+              57,
+              0,
+              0,
+              0
+            ],
+            [
+              4,
+              0,
+              0,
+              1
+            ],
+            [
+              0,
+              0,
+              1,
+              0
+            ],
+            [
+              0,
+              0,
+              1,
+              2
+            ]
+          ],
+          "labels": [
+            "LOW",
+            "MEDIUM",
+            "HIGH",
+            "VERY HIGH"
+          ]
+        }
+      ],
+      "skipped_models": [
+        {
+          "algorithm": "XGBClassifier",
+          "reason": "xgboost package not installed"
         }
       ]
     },
@@ -340,7 +923,7 @@
     },
     "sentiment_analysis": {
       "version": "3.0.0",
-      "algorithm": "Sentiment: TF-IDF + Lexicon + LogisticRegression | Aspect: TF-IDF + Lexicon + Calibrated LinearSVC",
+      "algorithm": "Sentiment: TF-IDF + Lexicon + LogisticRegression | Aspect: TF-IDF + Lexicon + LogisticRegression",
       "dataset_info": {
         "source": "labelled_benchmark_dataset",
         "benchmark_file": "ai/datasets/sentiment_eval_benchmark.json",
@@ -351,16 +934,16 @@
         "transformer_justification": "Transformers disabled/unneeded for N=138 (<500 samples threshold); hybrid word+char TF-IDF+Lexicon LogisticRegression avoids overfitting & executes in <2ms"
       },
       "metrics": {
-        "algorithm": "Sentiment: TF-IDF + Lexicon + LogisticRegression | Aspect: TF-IDF + Lexicon + Calibrated LinearSVC",
-        "accuracy": 0.8571,
-        "precision": 0.8783,
-        "recall": 0.8571,
-        "f1_score": 0.8556,
+        "algorithm": "Sentiment: TF-IDF + Lexicon + LogisticRegression | Aspect: TF-IDF + Lexicon + LogisticRegression",
+        "accuracy": 0.9286,
+        "precision": 0.9348,
+        "recall": 0.9286,
+        "f1_score": 0.9242,
         "confusion_matrix": [
           [
-            9,
+            11,
             0,
-            2
+            0
           ],
           [
             1,
@@ -379,18 +962,18 @@
           "NEGATIVE"
         ],
         "aspect_accuracy": 0.9286,
-        "aspect_f1": 0.9289,
+        "aspect_f1": 0.927,
         "aspect_per_class": {
           "Taste": {
-            "precision": 0.75,
+            "precision": 1.0,
             "recall": 0.75,
-            "f1": 0.75,
+            "f1": 0.857,
             "support": 4
           },
           "Price": {
             "precision": 1.0,
-            "recall": 1.0,
-            "f1": 1.0,
+            "recall": 0.667,
+            "f1": 0.8,
             "support": 3
           },
           "Waiting Time": {
@@ -407,8 +990,8 @@
           },
           "Cleanliness": {
             "precision": 1.0,
-            "recall": 0.833,
-            "f1": 0.909,
+            "recall": 1.0,
+            "f1": 1.0,
             "support": 6
           },
           "Service": {
@@ -418,9 +1001,9 @@
             "support": 4
           },
           "Quantity": {
-            "precision": 1.0,
+            "precision": 0.75,
             "recall": 1.0,
-            "f1": 1.0,
+            "f1": 0.857,
             "support": 3
           }
         }
@@ -431,28 +1014,28 @@
         "sentiment_precision": 0.7631,
         "sentiment_recall": 0.75,
         "sentiment_f1": 0.7476,
-        "aspect_accuracy": 0.8571,
-        "aspect_f1": 0.8544
+        "aspect_accuracy": 0.8929,
+        "aspect_f1": 0.8866
       },
       "model_comparison": [
         {
           "model": "Baseline Keyword Matching",
           "sentiment_f1": 0.7476,
-          "aspect_f1": 0.8544
+          "aspect_f1": 0.8866
         },
         {
           "model": "Word+Char TF-IDF + Lexicon + LogReg",
-          "sentiment_f1": 0.8556,
-          "aspect_f1": 0.8569
+          "sentiment_f1": 0.9242,
+          "aspect_f1": 0.927
         },
         {
           "model": "Word+Char TF-IDF + Lexicon + LinearSVC",
-          "sentiment_f1": 0.8556,
-          "aspect_f1": 0.9289
+          "sentiment_f1": 0.9242,
+          "aspect_f1": 0.927
         }
       ],
       "error_analysis": {
-        "total_test_errors": 5,
+        "total_test_errors": 3,
         "sample_errors": [
           {
             "text": "Biryani spice was flavorful however rice quality felt slightly overcooked",
@@ -462,20 +1045,6 @@
             "pred_aspect": "Quality"
           },
           {
-            "text": "Clealiness around trash bins was poor and smelled bad",
-            "true_sentiment": "NEGATIVE",
-            "pred_sentiment": "NEGATIVE",
-            "true_aspect": "Cleanliness",
-            "pred_aspect": "Taste"
-          },
-          {
-            "text": "Chef accommodated my less spicy request without any issue",
-            "true_sentiment": "POSITIVE",
-            "pred_sentiment": "NEGATIVE",
-            "true_aspect": "Service",
-            "pred_aspect": "Service"
-          },
-          {
             "text": "Counter waiting time was reasonable about six minutes",
             "true_sentiment": "NEUTRAL",
             "pred_sentiment": "POSITIVE",
@@ -483,94 +1052,202 @@
             "pred_aspect": "Waiting Time"
           },
           {
-            "text": "Did not have to wait at all pickup pin worked instantly",
-            "true_sentiment": "POSITIVE",
+            "text": "Costly sandwich without enough cheese filling not worth 70 rupees",
+            "true_sentiment": "NEGATIVE",
             "pred_sentiment": "NEGATIVE",
-            "true_aspect": "Waiting Time",
-            "pred_aspect": "Waiting Time"
+            "true_aspect": "Price",
+            "pred_aspect": "Quantity"
           }
         ]
       }
     },
     "prep_time_prediction": {
-      "version": "3.0.0",
-      "algorithm": "GradientBoostingRegressor",
+      "version": "3.1.0",
+      "algorithm": "RidgeRegressor",
       "dataset_info": {
         "source": "hybrid_observed_plus_queue_calibration",
         "observed_completed_orders": 0,
-        "total_training_rows": 240
+        "has_sufficient_observed_prep_data": false,
+        "total_training_rows": 240,
+        "train_rows": 192,
+        "test_rows": 48
       },
       "metrics": {
-        "algorithm": "GradientBoostingRegressor",
-        "mae": 1.22,
-        "rmse": 1.52,
-        "r2": 0.9382
+        "algorithm": "RidgeRegressor",
+        "mae": 0.753,
+        "rmse": 0.925,
+        "r2": 0.9782
       },
       "baseline_metrics": {
         "algorithm": "Legacy Queue Heuristic",
-        "mae": 2.96,
-        "rmse": 3.515
+        "mae": 2.685,
+        "rmse": 3.16,
+        "r2": 0.7453
       },
-      "residual_std": 1.48
+      "model_comparison": [
+        {
+          "algorithm": "RidgeRegressor",
+          "mae": 0.753,
+          "rmse": 0.925,
+          "r2": 0.9782
+        },
+        {
+          "algorithm": "RandomForestRegressor",
+          "mae": 1.396,
+          "rmse": 1.694,
+          "r2": 0.9268
+        },
+        {
+          "algorithm": "GradientBoostingRegressor",
+          "mae": 1.139,
+          "rmse": 1.421,
+          "r2": 0.9485
+        },
+        {
+          "algorithm": "HistGradientBoostingRegressor",
+          "mae": 1.095,
+          "rmse": 1.417,
+          "r2": 0.9487
+        }
+      ],
+      "skipped_models": [
+        {
+          "algorithm": "XGBRegressor",
+          "reason": "xgboost package not installed"
+        }
+      ],
+      "test_sample_rows": [
+        {
+          "index": 1,
+          "actual_mins": 24.4,
+          "predicted_mins": 23.2,
+          "error": 1.2,
+          "is_observed": 0
+        },
+        {
+          "index": 2,
+          "actual_mins": 11.8,
+          "predicted_mins": 12.4,
+          "error": -0.5,
+          "is_observed": 0
+        },
+        {
+          "index": 3,
+          "actual_mins": 12.2,
+          "predicted_mins": 12.1,
+          "error": 0.1,
+          "is_observed": 0
+        },
+        {
+          "index": 4,
+          "actual_mins": 23.9,
+          "predicted_mins": 23.6,
+          "error": 0.3,
+          "is_observed": 0
+        },
+        {
+          "index": 5,
+          "actual_mins": 34.4,
+          "predicted_mins": 32.9,
+          "error": 1.5,
+          "is_observed": 0
+        },
+        {
+          "index": 6,
+          "actual_mins": 19.7,
+          "predicted_mins": 20.3,
+          "error": -0.6,
+          "is_observed": 0
+        },
+        {
+          "index": 7,
+          "actual_mins": 32.1,
+          "predicted_mins": 30.5,
+          "error": 1.6,
+          "is_observed": 0
+        },
+        {
+          "index": 8,
+          "actual_mins": 29.4,
+          "predicted_mins": 29.9,
+          "error": -0.5,
+          "is_observed": 0
+        },
+        {
+          "index": 9,
+          "actual_mins": 15.8,
+          "predicted_mins": 17.9,
+          "error": -2.1,
+          "is_observed": 0
+        },
+        {
+          "index": 10,
+          "actual_mins": 20.6,
+          "predicted_mins": 20.0,
+          "error": 0.6,
+          "is_observed": 0
+        }
+      ],
+      "residual_std": 0.9
     },
     "food_rescue": {
-      "total_cancelled_orders": 38,
-      "total_cancellation_fees": 417.49,
-      "total_refunds_issued": 1996.6,
-      "total_offers_created": 23,
-      "total_meals_resold": 17,
-      "offers_claimed_count": 16,
+      "total_cancelled_orders": 40,
+      "total_cancellation_fees": 455.29,
+      "total_refunds_issued": 2147.8,
+      "total_offers_created": 24,
+      "total_meals_resold": 18,
+      "offers_claimed_count": 17,
       "offers_expired_count": 7,
       "pending_safety_count": 0,
       "discarded_count": 0,
-      "conversion_rate_pct": 69.6,
-      "expiry_rate_pct": 30.4,
+      "conversion_rate_pct": 70.8,
+      "expiry_rate_pct": 29.2,
       "strategy_experiments": [
         {
           "strategy": "adaptive_bayesian",
-          "offers_created": 23,
-          "claimed_count": 16,
+          "offers_created": 24,
+          "claimed_count": 17,
           "expired_count": 7,
-          "conversion_rate_pct": 69.6,
-          "expiry_rate_pct": 30.4,
-          "portions_rescued": 17,
-          "kg_saved": 5.95
+          "conversion_rate_pct": 70.8,
+          "expiry_rate_pct": 29.2,
+          "portions_rescued": 18,
+          "kg_saved": 6.3
         }
       ],
-      "total_rescue_revenue": 846.0,
-      "food_waste_saved_valuation": 940.0,
-      "food_waste_saved_kg": 5.95
+      "total_rescue_revenue": 900.0,
+      "food_waste_saved_valuation": 1000.0,
+      "food_waste_saved_kg": 6.3
     }
   },
   "mlops": {
     "data_quality": {
-      "total_orders": 107,
+      "total_orders": 111,
       "distinct_order_days": 10,
       "demand_real_data_ready": false,
       "observed_prep_duration_rows": 0,
       "independent_crowd_observations": 0,
       "recommendation_interactions": 0,
       "feedback_reviews": 8,
-      "food_rescue_offers": 23,
-      "logged_inferences": 0,
+      "food_rescue_offers": 24,
+      "logged_inferences": 33,
       "completeness_score_pct": 29.8
     },
     "drift": {
-      "overall_status": "HEALTHY",
+      "overall_status": "WARNING",
       "checks": [
         {
           "model": "demand_forecasting",
           "metric": "Observed Demand vs Training Target Mean",
-          "baseline_value": 8.08,
-          "live_value": 3.74,
-          "z_shift": 0.83,
-          "status": "HEALTHY"
+          "baseline_value": 0.6,
+          "live_value": 3.85,
+          "z_shift": 1.62,
+          "status": "WARNING"
         },
         {
           "model": "crowd_prediction",
           "metric": "Mean Prediction Confidence",
-          "baseline_value": 0.9394,
-          "live_value": "Collecting",
+          "baseline_value": 0.9848,
+          "live_value": 0.888,
           "z_shift": 0.0,
           "status": "HEALTHY"
         }
@@ -580,9 +1257,9 @@
   "system_performance": {
     "total_requests": 36,
     "concurrent_workers": 8,
-    "p50_latency_ms": 115.26,
-    "p95_latency_ms": 174.73,
-    "mean_latency_ms": 109.82,
+    "p50_latency_ms": 132.1,
+    "p95_latency_ms": 252.99,
+    "mean_latency_ms": 130.2,
     "error_rate_pct": 0.0,
     "status": "measured_in_process_test_client"
   }

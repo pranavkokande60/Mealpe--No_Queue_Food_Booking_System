@@ -1,4 +1,5 @@
 import functools
+import math
 import bcrypt
 from flask import Blueprint, render_template, request, redirect, url_for, flash, session, g
 from database.db import query_db, execute_db
@@ -178,12 +179,24 @@ def profile():
             flash('Password changed successfully!', 'success')
             return redirect(url_for('auth.profile'))
 
-        name = request.form.get('name', '').strip()
+        name = request.form.get('name', '').strip() or user['name']
         phone = request.form.get('phone', '').strip()
         dietary_pref = request.form.get('dietary_pref', 'veg')
-        topup_amount = float(request.form.get('topup_amount', 0) or 0)
+        if dietary_pref not in ('veg', 'non-veg', 'all'):
+            dietary_pref = user.get('dietary_pref') or 'veg'
 
-        new_balance = float(user['wallet_balance']) + topup_amount
+        raw_topup = request.form.get('topup_amount', 0) or 0
+        try:
+            topup_amount = float(raw_topup)
+        except (TypeError, ValueError):
+            flash('Invalid wallet top-up amount.', 'danger')
+            return redirect(url_for('auth.profile'))
+
+        if not math.isfinite(topup_amount) or topup_amount < 0 or topup_amount > 5000:
+            flash('Wallet top-up must be between ₹0 and ₹5,000.', 'danger')
+            return redirect(url_for('auth.profile'))
+
+        new_balance = round(float(user['wallet_balance']) + topup_amount, 2)
 
         execute_db("""
             UPDATE users 
