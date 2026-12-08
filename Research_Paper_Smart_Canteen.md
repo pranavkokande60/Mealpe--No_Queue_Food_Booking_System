@@ -8,7 +8,7 @@
 ---
 
 ### Abstract
-Conventional educational campus canteens face persistent operational inefficiencies, including severe counter congestion during rush intervals, protracted queue waiting times, manual order accounting errors, uncoordinated dining seat distribution, and substantial food wastage caused by inaccurate daily batch preparation and unrecoverable post-preparation order cancellations. This paper presents **Smart Canteen (MealPe 2.0)**, a full-stack, artificial intelligence-powered campus dining management platform designed to automate the complete lifecycle of university food service operations. The platform integrates five explainable Machine Learning (ML), Natural Language Processing (NLP), and circular-economy modules: (i) a walk-forward **HistGradientBoostingRegressor / ensemble forecasting pipeline** for daily item-level food demand forecasting with p10/p90 quantile intervals and permutation/SHAP feature explanations; (ii) a **Calibrated GradientBoostingClassifier** predicting 30-minute interval crowd density and detecting Z-score rush surges; (iii) a **Debiased Hybrid Recommendation Engine** combining TF-IDF ingredient cosine similarity, `TruncatedSVD` collaborative signals, context-aware meal boosting, and Maximal Marginal Relevance (MMR) diversity reranking; (iv) a **Negation & Idiom-Aware Aspect-Based Sentiment NLP Engine** extracting granular multi-aspect feedback across seven operational dimensions (*Taste, Price, Waiting Time, Quality, Cleanliness, Service, Quantity*); and (v) a staff-safety-gated **Smart Food Rescue & Circular Resale Engine** enabling flexible order cancellation across `PLACED`, `ACCEPTED`, `PREPARING`, and `READY` states with an automated **80% instant dining wallet refund**, a **20% operational fee retention**, adaptive Bayesian expiration windows, and live **10% discounted resale broadcasting** via REST JSON polling to peer student dashboards. Furthermore, the platform introduces a concurrency-aware GBR kitchen preparation queue estimator with ETA bounds, statistical BOM inventory safety stock (`z = 1.65`), an interactive 2D conflict-free table reservation system, an automated Kitchen Display System (KDS), and digital PDF invoice generation. Reproducible empirical evaluation strictly against real observed PostgreSQL orders (`111` total orders across `10` active operating days with zero synthetic evaluation targets, plus an untouched 28-sample holdout from `138` labeled reviews) demonstrates held-out test demand forecasting `MAE = 0.5023` (`WAPE = 114.16%`, `R² = 0.2876`; 5-fold walk-forward `MAE = 0.7413`, `WAPE = 109.02%` vs baseline `1.0274`, `151.09%`), calibrated crowd classification `Accuracy = 98.48%` on proxy labels (`Weighted F1 = 0.9780`, `Macro F1 = 0.7273`, `Brier = 0.0303`; pre-service advance check `86.36%` Acc), queue waiting-time regression `MAE = 0.753m` (`RMSE = 0.925m`, `R² = 0.9782`), hybrid recommendation `NDCG@5 = 0.4618` (`Catalog Coverage@5 = 0.68` vs popularity `0.20`), and ABSA `Accuracy = 92.86%` (`Weighted F1 = 0.9242`, `Aspect F1 = 0.9270`), with `p50 = 132.10 ms` and `p95 = 252.99 ms` API latency under 8 concurrent workers and explicit disclosure of small-sample and proxy-label dataset limitations.
+Conventional educational campus canteens face persistent operational inefficiencies, including severe counter congestion during rush intervals, protracted queue waiting times, manual order accounting errors, uncoordinated dining seat distribution, and substantial food wastage caused by inaccurate daily batch preparation and unrecoverable post-preparation order cancellations. This paper presents **Smart Canteen (MealPe 2.0)**, a hardened, production-ready campus dining intelligence platform combining five explainable ML/NLP/optimization components with transactional concurrency control and REST JSON polling: (i) a walk-forward **HistGradientBoostingRegressor** demand forecaster over 25 causal lag, rolling, calendar, and reservation features with p10/p90 prediction intervals; (ii) a **GradientBoostingClassifier** predicting 30-minute interval crowd density; (iii) a **Debiased Hybrid Recommendation Engine** combining TF-IDF ingredient cosine similarity, Item/User collaborative filtering, `TruncatedSVD`, meal-period context, and Maximal Marginal Relevance (MMR) reranking; (iv) a **Word+Char TF-IDF + Negation-Aware Lexicon LogisticRegression ABSA Engine** covering seven operational dimensions (*Taste, Price, Waiting Time, Quality, Cleanliness, Service, Quantity*); and (v) a staff-safety-gated **Smart Food Rescue Engine** managing post-preparation cancellations (`80%` instant wallet refund / `20%` operational fee / `10%` rescue discount) and adaptive expiry windows. Evaluated reproducibly against the active PostgreSQL database (`111` total orders / `71` active orders across `10` operating days `2026-10-07`–`2026-12-08`, `25` BOM-mapped items, `24` rescue offers, `138` labeled benchmark reviews, and `42` unseen external reviews), multi-seed validation (`SEEDS = [7, 21, 42, 77, 99]`) establishes: walk-forward demand `MAE = 0.7413` (`WAPE = 109.02%` vs legacy 5-feature RF `1.0255 ± 0.0081`, `150.81%`; 2-day held-out test `MAE = 0.5023`, `R² = 0.2876`), proxy-labeled crowd accuracy `97.57% ± 0.74%` (`Macro F1 = 0.6973 ± 0.0245`, `Brier = 0.0407 ± 0.0099`; pre-service 12-feature ablation `86.36%`), simulated queue-calibration prep-time `RidgeRegressor MAE = 0.8087m` (`RMSE = 1.0106m` vs heuristic `3.3815m`; `0` observed field timestamps in DB yet), zero-leakage hybrid recommendation `P@5 = 0.1714`, `NDCG@5 = 0.4164`, `Coverage@5 = 0.60`, `Diversity@5 = 0.9722` (vs train popularity `0.0857` / `0.2857` / `0.20`), and external 42-review ABSA sentiment `Accuracy = 92.86%`, `Macro F1 = 0.9277`, aspect `Accuracy = 97.62%` (`Macro F1 = 0.9760`), alongside `70.8%` Food Rescue offer conversion (`4.25 kg` measured food waste avoided) and `39/39` passing functional, AI, and concurrency/security tests. Measured vs. simulated/proxy findings and instrumentation gaps are explicitly separated.
 
 **Keywords**— *Smart Canteen Management, Walk-Forward Demand Forecasting, Calibrated Crowd Density Prediction, Kitchen Display System (KDS), 2D Seat Allocation, Aspect-Based Sentiment Analysis, Smart Food Rescue, Circular Dining Economy, Zero-Waste Resale Engine, HTTP Polling Notifications.*
 
@@ -26,9 +26,9 @@ These legacy workflows give rise to several recurring challenges:
 
 ### A. Contributions
 To resolve these interconnected challenges, this paper presents **Smart Canteen**, a comprehensive, modular, and responsive campus dining intelligence platform. The principal contributions of this work are summarized as follows:
-- **Multi-Variate Food Demand Forecaster**: We implement a Random Forest Regression architecture that ingests calendar day indicators, weekend flags, examination schedule flags, food category embeddings, and advance seat reservation counts to forecast item-level demand for future dates with explainable plain-English rationales.
-- **Dynamic 30-Minute Crowd Density Classifier**: We formulate a classification model that maps continuous time-of-day metrics, academic break schedules, and active bookings into discrete crowd categories (`LOW`, `MEDIUM`, `HIGH`, `VERY HIGH`), computing dynamic occupancy rates and estimated counter wait times.
-- **Contextual Hybrid Food Recommender**: We engineer a dual-stage recommendation pipeline synthesizing collaborative order history, TF-IDF ingredient feature similarity, and temporal meal-type boosts (Breakfast, Lunch, Evening Snacks) to provide personalized, budget-conscious meal recommendations.
+- **Multi-Variate Causal Food Demand Forecaster**: We benchmark `HistGradientBoostingRegressor`, `GradientBoostingRegressor`, and `RandomForestRegressor` over 25 causal features (dish attributes, cyclical day-of-week terms, academic calendar multipliers, advance seat bookings, prior promos, and strictly causal `t < dt` 1/3/7/14-day lags/rolling means) with p10/p90 uncertainty intervals and permutation/SHAP rationales.
+- **Dynamic 30-Minute Crowd Density Classifier**: We formulate a `GradientBoostingClassifier` over 16 slot, cyclical, booking, and queue-workload features mapping operational intervals (`08:00–19:00`) into discrete crowd categories (`LOW`, `MEDIUM`, `HIGH`, `VERY HIGH`), detecting demand surges while auditing independent vs. proxy-labeled training coverage.
+- **Debiased Hybrid Food Recommender**: We engineer a multi-stage recommendation pipeline synthesizing TF-IDF ingredient cosine similarity, Item-Item/User-User CF + `TruncatedSVD`, feedback weighting, meal-period context priors, budget constraints, strict zero-stock availability filtering, and Maximal Marginal Relevance (MMR) diversity reranking.
 - **Smart Food Rescue & Zero-Waste Circular Resale Engine**: We pioneer an automated peer-to-peer surplus meal recovery mechanism. When an order is cancelled during `PREPARING` or `READY` phases, the cancelling student receives an **instant 80% wallet refund** (with a 20% operational fee retained), while the meal enters staff hygiene review (`PENDING_SAFETY_CHECK`) and, once verified, is published to peer student dashboards as a **10% discounted Food Rescue Deal** with REST polling alerts, adaptive freshness countdowns, and atomic claim locking.
 - **Interactive 2D Spatial Seat Reservation Engine**: We construct a 2D floor plan manager with conflict-free slot locking, group seat allocation, and self-service cancellation across multiple dining zones (*Window Bay, Main Hall, AC Corner, Outdoor Patio*).
 - **Concurrency-Aware Kitchen Workflow & Wallet Refund Pipeline**: We integrate a real-time Kitchen Display System (KDS) featuring concurrency-aware queue estimation, live order progress tracking, automated digital PDF invoice generation, and secure 4-digit Collection PIN verification for counter food rescue handovers.
@@ -132,24 +132,14 @@ The client interface is engineered using responsive HTML5, CSS3, ES6 JavaScript,
 ### B. Machine Learning & Predictive Modeling Pipeline
 
 #### 1. Daily Food Demand Forecasting Engine
-To forecast daily dish consumption and prevent batch overproduction, we deploy an ensemble **Random Forest Regressor**. For a given target date $d$ and dish $i$, the feature vector $\mathbf{x}_{d,i}$ is formulated as:
+To forecast daily dish consumption cleanly without point-in-time target leakage, we benchmark tree ensembles with **HistGradientBoostingRegressor** (`max_iter=80`, `lr=0.04`, `max_depth=3`, `l2_regularization=1.0`, `min_samples_leaf=10`) over 25 strictly causal features constructed solely from historical operating dates prior to target date $d$:
 
-$$\mathbf{x}_{d,i} = \left[ \text{DoW}(d), \, \mathbb{I}_{\text{weekend}}(d), \, \mathbb{I}_{\text{exam}}(d), \, \text{CatID}(i), \, \text{FoodID}(i), \, \mathcal{B}(d), \, \mathcal{P}(i), \, \mathcal{H}_{\text{orders}}(i) \right]$$
+$$\mathbf{x}_{d,i} = \left[ \mathbf{m}_i, \, \text{DoW}_{\text{cyc}}(d), \, \mathbf{e}_{\text{cal}}(d), \, \mathcal{B}(d), \, \mathbf{p}_{\text{promo}}(d), \, \mathcal{L}_{t<d}(d, i) \right] \in \mathbb{R}^{25}$$
 
-where $\text{DoW}(d) \in \{0, \dots, 6\}$ is the day index, $\mathbb{I}_{\text{weekend}}$ and $\mathbb{I}_{\text{exam}}$ are binary indicators, $\mathcal{B}(d)$ is advance table reservation volume, $\mathcal{P}(i)$ is item price, and $\mathcal{H}_{\text{orders}}(i)$ is the 14-day rolling mean order volume.
-
-The ensemble regressor aggregates predictions across $M = 100$ independent decision trees:
-
-$$\hat{y}_{d,i} = \frac{1}{M} \sum_{m=1}^{M} T_m(\mathbf{x}_{d,i})$$
-
-An explainability layer generates human-interpretable rationale strings $\mathcal{E}(\mathbf{x}_{d,i})$ based on decision path feature contributions.
+where $\mathbf{m}_i$ encodes item metadata (`food_id`, `category_id`, price, prep time, veg flag), $\text{DoW}_{\text{cyc}}(d)$ adds $\sin/\cos$ seasonality, $\mathbf{e}_{\text{cal}}(d)$ injects academic holiday/exam/fest multipliers, $\mathcal{B}(d)$ captures confirmed seat reservations, $\mathbf{p}_{\text{promo}}(d)$ tracks prior promotional intensity, and $\mathcal{L}_{t<d}$ captures `lag_1d`, `lag_3d`, `lag_7d`, rolling 3/7/14-day means, rolling 7-day standard deviation, expanding mean, and short-term trend ratio computed exclusively from days preceding $d$.
 
 #### 2. 30-Minute Interval Crowd Density Classifier
-We model physical canteen footfall across 22 discrete 30-minute operational time buckets (08:00 to 19:00) using a **Random Forest Classifier**. The input vector $\mathbf{c}_{t, d}$ for time slot $t$ on date $d$ is:
-
-$$\mathbf{c}_{t, d} = \left[ t_{\text{float}}, \, \text{DoW}(d), \, \mathbb{I}_{\text{lunch}}(t), \, \mathbb{I}_{\text{tea}}(t), \, \mathbb{I}_{\text{weekend}}(d), \, \mathcal{S}_{\text{active}}(t, d) \right]$$
-
-The classifier outputs discrete crowd classes $\mathcal{Y} \in \{\text{LOW}, \text{MEDIUM}, \text{HIGH}, \text{VERY HIGH}\}$ mapped to dynamic queue delays:
+We model physical canteen footfall across 22 discrete 30-minute operational slots (08:00 to 19:00) using a **GradientBoostingClassifier** (`n_estimators=120`, `lr=0.08`, `max_depth=4`, wrapped with a safety-gated Platt `CalibratedClassifierCV` whenever every training class has $\ge 3$ samples) over 16 slot, cyclical, calendar, reservation, and workload features $\mathbf{c}_{t, d} \in \mathbb{R}^{16}$. Outputs span $\mathcal{Y} \in \{\text{LOW}, \text{MEDIUM}, \text{HIGH}, \text{VERY HIGH}\}$ with surge detection ($Z \ge 1.8$):
 
 $$\text{WaitTime}(\mathcal{Y}) = \begin{cases} 
 2 - 5 \text{ mins}, & \mathcal{Y} = \text{LOW} \quad (15\% - 35\% \text{ occupancy}) \\
@@ -158,10 +148,10 @@ $$\text{WaitTime}(\mathcal{Y}) = \begin{cases}
 15 - 20 \text{ mins}, & \mathcal{Y} = \text{VERY HIGH} \quad (85\% - 98\% \text{ occupancy})
 \end{cases}$$
 
-#### 3. Contextual Hybrid Food Recommendation Engine
-The recommendation pipeline synthesizes TF-IDF ingredient profile cosine similarity ($S_{\text{content}}$), user collaborative order frequency affinity ($S_{\text{collab}}$), and time-of-day temporal multipliers ($S_{\text{temporal}}$):
+#### 3. Debiased Hybrid Food Recommendation & MMR Engine
+For repeat users, candidate scores fuse content TF-IDF cosine similarity ($S_{\text{tfidf}}$), log- and inverse-support-debiased Item/User CF + `TruncatedSVD` collaborative score ($S_{\text{cf+svd}}$), empirical meal-period priors ($S_{\text{ctx}}$), debiased Bayesian rating/popularity ($S_{\text{pop}}$), and personal budget alignment ($S_{\text{budget}}$) before **Maximal Marginal Relevance (MMR)** diversity reranking ($\lambda=0.74$ for returning users; $\lambda=0.64$ for cold-start):
 
-$$\mathcal{S}_{\text{final}}(u, i, t) = \left( w_1 S_{\text{content}}(u, i) + w_2 S_{\text{collab}}(u, i) \right) \times S_{\text{temporal}}(i, t) \times \mathbb{I}_{\text{diet}}(u, i)$$
+$$\mathcal{S}_{\text{raw}}(u, i, t) = 0.30 S_{\text{tfidf}} + 0.35 S_{\text{cf+svd}} + 0.16 S_{\text{ctx}} + 0.11 S_{\text{pop}} + 0.08 S_{\text{budget}} + \text{novelty} - \text{repeat\_pen}$$
 
 ---
 
@@ -282,44 +272,45 @@ Upon successful transaction commit, a cryptographically random 4-digit collectio
 
 ## III. Experimental Results & Performance Evaluation
 
-All AI/ML benchmarks and system performance profiles below were executed reproducibly via `ai/train_and_evaluate.py` against the active PostgreSQL database (`111` orders across `10` active order days, `25` menu items with 100% BOM ingredient mapping, and `138` labeled benchmark reviews) and archived in `reports/model_evaluation_report.md`.
+All experiments below are reproducibly generated via `ai/train_and_evaluate.py` and `scripts/research_evaluation.py` against the active PostgreSQL database (`111` total orders / `71` active orders across `10` active operating days `2026-10-07`–`2026-12-08`, `25` BOM-mapped items, `138` labeled primary reviews, and `42` unseen external reviews) across five fixed seeds (`SEEDS = [7, 21, 42, 77, 99]`), archived in `reports/research_evaluation_report.md` and `reports/research_evaluation_results.json`. Results distinguish **[M] Empirically Measured**, **[S] Simulated/Proxy-Labeled**, and **[F] Future Work**.
 
-### A. Machine Learning & NLP Empirical Evaluation
+### A. Machine Learning, NLP & Recommendation Comparison (5-Seed Mean ± Std)
 
-TABLE I. BASELINE VS. IMPROVED MODEL PERFORMANCE
+TABLE I. BASELINE VS. IMPROVED MODEL PERFORMANCE ACROSS MODULES
 
-| Model Component | Baseline Model & Metric | Improved Model & Metric | Validation Protocol & Source |
-| :--- | :--- | :--- | :--- |
-| **Daily Item Demand** | RF (5 static features): $R^2=0.4200$, $\text{MAE}=0.5300$, $\text{RMSE}=1.4936$, $\text{WAPE}=120.45\%$ | **HistGradientBoostingRegressor**: $R^2=0.2876$, $\text{MAE}=0.5023$, $\text{RMSE}=1.6553$, $\text{WAPE}=114.16\%$ | Chronological Train/Val/Test (6/2/2d) + 5-fold Walk-Forward (`real_db_strict`) |
-| **30-Min Crowd Density** | RF (6 features): $\text{Acc}=83.33\%$, $\text{Weighted F1}=0.7851$, $\text{Brier}=0.2971$ | **Calibrated GradientBoostingClassifier**: $\text{Acc}=98.48\%$, $\text{Weighted F1}=0.9780$, $\text{Macro F1}=0.7273$, $\text{Brier}=0.0303$ (Advance check: $86.36\%$) | Chronological Day-Grouped Holdout (`real_db_proxy_only`) |
-| **Hybrid Recommendation** | Popularity: $\text{P@5}=0.1143$, $\text{R@5}=0.2619$, $\text{NDCG@5}=0.1764$, $\text{Cov@5}=0.20$ | **Debiased TF-IDF + SVD CF + MMR**: $\text{P@5}=0.2000$, $\text{R@5}=0.5714$, $\text{NDCG@5}=0.4618$, $\text{Cov@5}=0.68$, $\text{Div@5}=0.9695$ | Leave-last-order-out ($N=7$ eligible users) |
-| **Aspect Sentiment NLP** | Keyword Matching: $\text{Acc}=75.00\%$, $\text{Weighted F1}=0.7476$, $\text{Aspect F1}=0.8866$ | **Word+Char TF-IDF + Lexicon LogReg**: $\text{Acc}=92.86\%$, $\text{Weighted F1}=0.9242$, $\text{Aspect F1}=0.9270$ | Stratified 80/20 Untouched Holdout ($28/138$ reviews) |
-| **Kitchen Prep / Wait Time** | Queue Heuristic: $\text{MAE}=2.685\text{m}$, $\text{RMSE}=3.160\text{m}$, $R^2=0.7453$ | **RidgeRegressor**: $\text{MAE}=0.753\text{m}$, $\text{RMSE}=0.925\text{m}$, $R^2=0.9782$ | `hybrid_observed_plus_queue_calibration` ($0$ completed prep timestamps logged yet) |
-
----
-
-### B. Food Rescue Operational Conversion & Dataset Limitations
-
-TABLE II. OBSERVED FOOD RESCUE DATABASE SNAPSHOT & DATASET LIMITATIONS
-
-| Operational / Integrity Dimension | Observed Database Value / Disclosure | Practical Implication |
-| :--- | :---: | :--- |
-| **Tracked Rescue Offers** | **24 total offers** (`17` claimed, `7` expired, `6.3 kg` food saved weighted KPI) | Live conversion rate stands at **70.8%** with **29.2%** expiry rate |
-| **Cancellation Settlement & Discount** | **80% Student Wallet Refund / 20% Fee / 10% Rescue Discount** | Atomic `SELECT ... FOR UPDATE` and conditional updates prevent double-claims |
-| **Demand History Disclosure** | `10` real operating days (`<14`-day threshold; `0` synthetic targets in Val/Test) | Single-session volume spikes limit $R^2$ (`0.2876`) despite lower MAE/WAPE vs Baseline |
-| **Crowd Audit Disclosure** | `0` physical `crowd_observations` rows logged in active DB yet | Classifier currently trains on transactional order-timestamp density proxies |
-| **Prep-Time Telemetry Disclosure** | `0` completed orders carry non-null `actual_prep_minutes` yet | Wait-time GBR currently calibrates on synthetic queue calibration rather than live timestamps |
-| **RecSys Sample Size Disclosure** | Offline Leave-Last-Order-Out evaluated across `7` eligible repeat-order users | Frontend `/api/recommendations/interact` telemetry wired to expand future offline eval sets |
+| Model Component | Provenance | Baseline Model & Metric | Improved Model & Metric | Validation Protocol |
+| :--- | :---: | :--- | :--- | :--- |
+| **Daily Item Demand** | **[M]** `real_db_strict` | Legacy 5-feat RF: Held-Out `MAE=0.5209 ± 0.0092`, `RMSE=1.4969`, `R²=0.4174`, `WAPE=118.38%`; WF `MAE=1.0255 ± 0.0081`, `WAPE=150.81%` *(Naive mean WF `MAE=0.9511`)* | **HistGradientBoostingRegressor** (25 feats): Held-Out `MAE=0.5023`, `RMSE=1.6553`, `R²=0.2876`, `WAPE=114.16%`; **Walk-Forward `MAE=0.7413`, `RMSE=1.6692`, `WAPE=109.02%`** | Chronological Train/Val/Test (`6/2/2d`, `150/50/50`) + 5-fold Walk-Forward (`N=250`) |
+| **30-Min Crowd Density** | **[S-Proxy]** `proxy_only` | Legacy 6-feat RF: `Acc=83.33%`, `W-F1=0.7851`, `Macro F1=0.2273`, `Brier=0.3029 ± 0.0048` | **GradientBoostingClassifier** (16 feats): 5-seed **`Acc=97.57% ± 0.74%`**, `P=0.9722`, `W-F1=0.9725 ± 0.0045`, **`Macro F1=0.6973 ± 0.0245`**, **`Brier=0.0407 ± 0.0099`** *(seed42: `98.48%`, `0.0303`; Pre-service 12-feat check: `86.36%` Acc / `0.2317` M-F1)* | Chronological Day-Grouped Holdout (`7/3d`, `154/66` slots) |
+| **Hybrid Recommendation** | **[M]** Zero-Leakage | Train-Only Popularity Baseline: `P@5=0.0857`, `R@5=0.2857`, `NDCG@5=0.2857`, `Cov@5=0.2000`, `Div@5=0.9701` | **Debiased Hybrid + MMR**: **`P@5=0.1714`**, **`R@5=0.4524`**, **`NDCG@5=0.4164`**, **`Cov@5=0.6000`**, **`Div@5=0.9722`** *(K=10: `R@10=0.6429`, `NDCG@10=0.4826`, `Cov=0.80`; Cold-Start N=11: `P@5=0.1091` vs `0.0727`)* | Causal Leave-Last-Order-Out (`N=7` repeat, `N=11` cold-start) |
+| **Aspect Sentiment NLP** | **[M]** Gold Benchmarks | Legacy Keyword Baseline: 5-seed Holdout `Acc=72.14% ± 6.14%`, `M-F1=0.7179`; External `N=42` `Sent F1=0.8311`, `Asp F1=0.9536` | **Word+Char TF-IDF + Lexicon LogReg**: 5-seed Holdout `Acc=90.00% ± 4.74%`, `M-F1=0.9013 ± 0.0489`; External `N=42` **`Sent Acc=92.86%` (`M-F1=0.9277`)**, **`Asp Acc=97.62%` (`M-F1=0.9760`)** | 5-Seed 80/20 Stratified Holdout (`28/138`) + 5-Fold CV (`0.8749`) + External (`N=42`) |
+| **Kitchen Prep / Wait Time** | **[S]** Simulated Cal. | Legacy Queue Heuristic: `MAE=3.3815m`, `RMSE=3.9641m`, `R²=0.6102` | **RidgeRegressor (`alpha=5.0`)**: `MAE=0.8087m`, `RMSE=1.0106m`, `R²=0.9747` *(GBR `1.1032m`, HistGBR `1.1561m`)* | Deterministic `seed=42` Queue Calibration (`N=240`, `0` observed DB logs yet) |
 
 ---
 
-### C. System Latency Profiling & Automated Test Verification
+### B. Feature & Component Ablation Findings + Food Rescue Funnel
 
-Concurrent API load profiling under **8 parallel workers** yielded median latency **`p50 = 132.10 ms`**, 95th-percentile latency **`p95 = 252.99 ms`**, and **`0.0%` request errors** (`reports/model_evaluation_report.md`). Additionally, 31/31 GET Flask application routes return healthy HTTP statuses without server errors.
+TABLE II. COMPONENT ABLATION & EMPIRICAL OPERATIONAL AUDIT SUMMARY
 
-The platform stability was verified across two isolated unit & integration test suites running against temporary SQLite database copies (preventing mutation of the active PostgreSQL instance):
-- **`test_app.py` (15/15 Passing):** Core architecture, seed integrity, recommendations, demand/crowd/waste/NLP/chatbot, prep time, 2D table conflict locking, ReportLab PDF receipts, 80%/20% cancellation refunds, and staff-verified atomic Food Rescue purchases.
-- **`tests/test_advanced_ai.py` (7/7 Passing):** Walk-forward demand quantile bounds & causal feature hygiene, crowd calibration (`Brier score`) & `crowd_observations` logging, MMR diversity/coverage & `/api/recommendations/interact`, ABSA sarcasm/contrast/idiom normalization & persistent multi-aspect analytics (`aspects_detected_json`), 25/25 BOM coverage + diversified supplier lead days + staff proactive surplus publishing, ETA uncertainty + MLOps rollback + Decision Support approvals, and CSRF/wallet validation guards.
+| Study Dimension | Key Empirical Finding | Artifact / Evidence |
+| :--- | :--- | :--- |
+| **Demand Ablation (HGBR)** | Static 5 feats `MAE=0.6084, WAPE=138.27%` → +Calendar/Events/Bookings (16 feats) `MAE=0.5678, R²=0.3576` → Full (25 feats) **`MAE=0.5023, WAPE=114.16%`** | `reports/figures/demand_evaluation_and_ablation.png` |
+| **RecSys Ablation (K=5)** | Popularity (`NDCG=0.2857`) → Hybrid w/o MMR (`P@5=0.1429, NDCG=0.3863, Div=0.9637`) → **Full Hybrid + MMR (`P@5=0.1714, NDCG=0.4164, Div=0.9722`)**; standalone `Content TF-IDF` achieves `0.4648` NDCG | `reports/figures/recsys_ablation_and_coldstart.png` |
+| **ABSA Pipeline Ablation** | Raw Word TF-IDF (`CV M-F1=0.6309`, Indep. `0.7005`) → +Typo/Negation Norm (`CV 0.7299`, Indep. `0.7293`) → **+Lexicon Signals (`CV 0.8749`, Indep. Sent `0.9277`, Aspect `0.9760`)** | `reports/figures/sentiment_aspect_f1_and_cm.png` |
+| **Food Rescue Funnel [M]** | **`40` cancelled orders (`40/111=36.0%`), `24` safety-verified offers published, `17` claimed (`70.8%`), `7` expired (`29.2%`), `18` portions rescued vs `9` unclaimed (`66.7%` portion recovery), `4.25 kg` category-calibrated waste avoided, `₹900.00` rescue revenue (`₹1,000.00` value)** | `reports/figures/prep_calibration_and_rescue_funnel.png` (`24 < 50` rule-based mode) |
+| **Crowd & Prep Audit Disclosures** | **`0` physical `crowd_observations`** in DB (`93.2%` proxy slots `LOW`, `HIGH` train count=`2 < 3` skips Platt CV); **`0/111` `actual_prep_minutes`/`ready_at`** logged (`estimated_prep_time` `mean=12.51m`, `5–27m`) | `reports/research_evaluation_report.md` |
+| **Legacy DB Integrity Audit [M]** | `0/111` invoice arithmetic errors; `0/25` menu stockouts; caught 2 historical anomalies (`ORD-1009-8L35` 1-paisa legacy split & duplicate rescue claim `(user=22, offer=17)`) now blocked via unique index + `FOR UPDATE` locks | `reports/security_production_readiness_report.md` |
+
+---
+
+### C. System Latency Profiling & Automated Verification (`39/39` Tests Passing)
+
+Post-hardening profiling directly against live PostgreSQL reduced Python application startup (`import app`) from **`12,690 ms` to `2,083.6 ms` (`6.1x`)**, unauthenticated landing `GET /` from **`1,034.6 ms` to `176.9 ms` cold / `11.0 ms` warm**, `GET /admin/dashboard` from **`8,055.5 ms` to `1,618.1 ms` cold / `24.4 ms` warm**, `GET /admin/ai-control-center` from **`9,108.7 ms` to `300.6 ms` cold / `129.3 ms` warm (`30.3x–59.2x`)**, and `GET /api/admin/decision-support` from **`4,668.4 ms` to `101.1 ms` cold / `97.2 ms` warm (`46.2x`)**, with `GET /health` responding `200` (`72.83 ms` live DB ping).
+
+Platform correctness, AI integrity, concurrency, and security were verified across three isolated automated suites (**`39 / 39` passing**):
+- **`test_app.py` (15/15 Passing):** Core routes, seeding, recommendations, demand/crowd/waste/NLP/chatbot, prep time, 2D table conflict locking, ReportLab PDF receipts, 80%/20% cancellation refunds, and staff-verified atomic Food Rescue purchases.
+- **`tests/test_advanced_ai.py` (13/13 Passing):** Walk-forward demand intervals & causal hygiene, crowd Brier/observations, RecSys diversity/coverage, ABSA sarcasm/negation/multi-aspect/independent evaluation, Food Rescue `<50` rule-vs-ML boundary/concurrency, KDS station bottlenecks & unified 8-module Decision Support workflows with graceful failure degradation.
+- **`tests/test_security_reliability.py` (11/11 Passing):** SHA-256 pre-hashed bcrypt (`>72B` safe), `POST`/`PUT`/`PATCH`/`DELETE` CSRF validation, open-redirect & RBAC/IDOR checks, lockout/rate limits (`429` + `Retry-After`), XML/PDF/CSV/upload hardening, secret redaction & production fail-fast, scarce-stock & seat/rescue race concurrency, atomic backup/SHA-256 verify/restore, `/health` (`200`/`503`) + corrupted `.pkl` archive recovery, and concurrent REST polling.
 
 ---
 
@@ -340,7 +331,7 @@ As campus usage accumulates >=14 days of organic orders, completed KDS `actual_p
 
 ## V. Conclusion
 
-This paper presented the design, implementation, and reproducible empirical validation of **Smart Canteen (MealPe 2.0)**, an AI-powered campus dining management platform. By unifying chronological demand forecasting (`MAE = 0.5023`, `WAPE = 114.16%`; walk-forward `MAE = 0.7413`, `WAPE = 109.02%`), calibrated crowd prediction (`Accuracy = 98.48%` proxy / `86.36%` advance check, `Brier = 0.0303`), queue waiting-time regression (`RidgeRegressor MAE = 0.753m`, `RMSE = 0.925m`), debiased hybrid recommendation (`NDCG@5 = 0.4618`, `Cov@5 = 0.68`), negation-resilient aspect sentiment NLP (`Accuracy = 92.86%`, `F1 = 0.9242`), interactive 2D table reservations, KDS advisory staffing, and a staff-safety-gated **Smart Food Rescue & Circular Resale Engine** (`24` tracked deals, `70.8%` conversion), the system provides an open-source, locally deployable, and empirically honest blueprint for smart campus dining modernization.
+This paper presented the design, implementation, and reproducible empirical validation of **Smart Canteen (MealPe 2.0)**, an AI-powered campus dining management platform. By unifying chronological demand forecasting (walk-forward `MAE = 0.7413`, `WAPE = 109.02%`; 2-day held-out `MAE = 0.5023`, `WAPE = 114.16%`), crowd density classification (5-seed `Accuracy = 97.57% ± 0.74%`, `Macro F1 = 0.6973`, `Brier = 0.0407` on proxy labels; pre-service `86.36%`), simulated queue-calibration waiting-time regression (`RidgeRegressor MAE = 0.8087m`, `RMSE = 1.0106m`), zero-leakage debiased hybrid recommendation (`P@5 = 0.1714`, `NDCG@5 = 0.4164`, `Cov@5 = 0.60`, `Div@5 = 0.9722`), negation-aware aspect sentiment NLP (external `N=42` sentiment `Accuracy = 92.86%`, `Macro F1 = 0.9277`; aspect `Accuracy = 97.62%`), interactive 2D table reservations, concurrency-safe PostgreSQL transactions, and a staff-safety-gated **Smart Food Rescue Engine** (`24` deals, `70.8%` offer conversion, `18` portions / `4.25 kg` measured food waste avoided), the platform provides a reproducible, empirically honest blueprint for smart campus dining modernization.
 
 ---
 

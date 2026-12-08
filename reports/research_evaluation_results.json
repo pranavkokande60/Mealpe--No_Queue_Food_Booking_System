@@ -1,0 +1,3003 @@
+{
+  "generated_at": "2026-12-08T17:22:40",
+  "database_backend": "postgres",
+  "seeds": [
+    7,
+    21,
+    42,
+    77,
+    99
+  ],
+  "operational_audit": {
+    "orders": {
+      "total_orders": 111,
+      "completed": 61,
+      "cancelled": 40,
+      "ready_pending_pickup": 5,
+      "preparing_active": 5,
+      "placed_active": 0,
+      "rescue_orders": 18,
+      "null_amounts": 0,
+      "non_null_actual_prep": 0,
+      "non_null_ready_at": 0,
+      "non_null_preparing_at": 8,
+      "non_null_est_prep": 111,
+      "min_est_prep": 5,
+      "max_est_prep": 27,
+      "mean_est_prep": 12.513513513513514,
+      "arithmetic_mismatch_orders": 0,
+      "refund_split_mismatch": 1,
+      "cancelled_zero_fee_refund": 14,
+      "min_created_at": "2026-10-07 01:18:54.457149",
+      "max_created_at": "2026-12-08 11:34:20.526511",
+      "distinct_days": 10
+    },
+    "daily_operations": [
+      {
+        "date": "2026-10-07",
+        "total_orders": 25,
+        "non_cancelled": 16,
+        "cancelled": 9,
+        "rescue_orders": 0,
+        "active_revenue": 1491.0
+      },
+      {
+        "date": "2026-10-08",
+        "total_orders": 9,
+        "non_cancelled": 4,
+        "cancelled": 5,
+        "rescue_orders": 0,
+        "active_revenue": 378.0
+      },
+      {
+        "date": "2026-10-09",
+        "total_orders": 21,
+        "non_cancelled": 11,
+        "cancelled": 10,
+        "rescue_orders": 6,
+        "active_revenue": 931.5
+      },
+      {
+        "date": "2026-10-10",
+        "total_orders": 5,
+        "non_cancelled": 3,
+        "cancelled": 2,
+        "rescue_orders": 2,
+        "active_revenue": 161.25
+      },
+      {
+        "date": "2026-10-13",
+        "total_orders": 1,
+        "non_cancelled": 1,
+        "cancelled": 0,
+        "rescue_orders": 0,
+        "active_revenue": 315.0
+      },
+      {
+        "date": "2026-10-22",
+        "total_orders": 2,
+        "non_cancelled": 1,
+        "cancelled": 1,
+        "rescue_orders": 1,
+        "active_revenue": 117.0
+      },
+      {
+        "date": "2026-10-23",
+        "total_orders": 2,
+        "non_cancelled": 1,
+        "cancelled": 1,
+        "rescue_orders": 1,
+        "active_revenue": 22.5
+      },
+      {
+        "date": "2026-11-04",
+        "total_orders": 24,
+        "non_cancelled": 23,
+        "cancelled": 1,
+        "rescue_orders": 3,
+        "active_revenue": 4356.75
+      },
+      {
+        "date": "2026-11-10",
+        "total_orders": 2,
+        "non_cancelled": 1,
+        "cancelled": 1,
+        "rescue_orders": 0,
+        "active_revenue": 94.5
+      },
+      {
+        "date": "2026-12-08",
+        "total_orders": 20,
+        "non_cancelled": 10,
+        "cancelled": 10,
+        "rescue_orders": 5,
+        "active_revenue": 900.0
+      }
+    ],
+    "order_items": {
+      "total_lines": 160,
+      "total_portions": 220,
+      "bad_qty_lines": 0,
+      "bad_price_lines": 0,
+      "min_unit_price": 18.0,
+      "max_unit_price": 160.0
+    },
+    "duplicate_rescue_claims_legacy": [
+      {
+        "student_id": 22,
+        "rescue_offer_id": 17,
+        "cnt": 2
+      }
+    ],
+    "menu_stockouts": {
+      "total_dishes": 25,
+      "available_dishes": 25,
+      "zero_stock_dishes": 0,
+      "min_stock": 30,
+      "max_stock": 197
+    },
+    "inventory_audit": {
+      "total_ingredients": 15,
+      "zero_stock_ing": 0,
+      "low_stock_ing": 0,
+      "perishable_3d_or_less": 5
+    },
+    "inventory_transactions": [
+      {
+        "type": "USAGE",
+        "count": 32,
+        "quantity": 5.6
+      },
+      {
+        "type": "PURCHASE",
+        "count": 1,
+        "quantity": 5.1
+      }
+    ],
+    "seat_bookings": {
+      "total_bookings": 13,
+      "confirmed": 9,
+      "cancelled": 4
+    },
+    "feedback_db_rows": [
+      {
+        "id": 7,
+        "rating": 5,
+        "aspect": "Taste",
+        "sentiment": "POSITIVE",
+        "comment": "The Masala Dosa was super crispy and the coconut chutney tasted delicious and fresh!"
+      },
+      {
+        "id": 8,
+        "rating": 2,
+        "aspect": "Waiting Time",
+        "sentiment": "NEGATIVE",
+        "comment": "The waiting time at the pickup counter was too slow during the 1 PM lunch rush. Long delay in queue."
+      },
+      {
+        "id": 9,
+        "rating": 5,
+        "aspect": "Price",
+        "sentiment": "POSITIVE",
+        "comment": "Very pocket-friendly and affordable meals for college students. Great budget value for money!"
+      },
+      {
+        "id": 10,
+        "rating": 4,
+        "aspect": "Cleanliness",
+        "sentiment": "POSITIVE",
+        "comment": "The canteen tables and dining hall floor were very neat, clean, and sanitized today."
+      },
+      {
+        "id": 11,
+        "rating": 2,
+        "aspect": "Quality",
+        "sentiment": "NEGATIVE",
+        "comment": "The samosas were a bit cold and oily today, expected hot and fresh quality food."
+      },
+      {
+        "id": 12,
+        "rating": 5,
+        "aspect": "Service",
+        "sentiment": "POSITIVE",
+        "comment": "The kitchen staff and counter helpers are very friendly, polite, and helpful."
+      },
+      {
+        "id": 13,
+        "rating": 5,
+        "aspect": "General",
+        "sentiment": "POSITIVE",
+        "comment": "wgdjwvdwh"
+      },
+      {
+        "id": 14,
+        "rating": 5,
+        "aspect": "Taste",
+        "sentiment": "POSITIVE",
+        "comment": "good taste"
+      }
+    ],
+    "crowd_observations_count": 0,
+    "recommendation_interactions_count": 0,
+    "food_rescue_kpis": {
+      "total_cancelled_orders": 40,
+      "total_cancellation_fees": 455.29,
+      "total_refunds_issued": 2147.8,
+      "total_offers_created": 24,
+      "offers_published_count": 24,
+      "active_available_count": 0,
+      "offers_claimed_count": 17,
+      "offers_expired_count": 7,
+      "pending_safety_count": 0,
+      "discarded_count": 0,
+      "total_meals_resold": 18,
+      "rescued_portions": 18,
+      "unclaimed_portions": 9,
+      "expired_unclaimed_portions": 9,
+      "active_unclaimed_portions": 0,
+      "discarded_portions": 0,
+      "conversion_rate_pct": 70.8,
+      "expiry_rate_pct": 29.2,
+      "portion_recovery_rate_pct": 66.7,
+      "strategy_experiments": [
+        {
+          "strategy": "adaptive_bayesian",
+          "offers_created": 24,
+          "published_count": 24,
+          "claimed_count": 17,
+          "expired_count": 7,
+          "conversion_rate_pct": 70.8,
+          "expiry_rate_pct": 29.2,
+          "portions_rescued": 18,
+          "unclaimed_portions": 9,
+          "kg_saved": 6.3
+        }
+      ],
+      "claim_model_status": {
+        "is_ml_trained": false,
+        "model_mode": "rule_based_beta_binomial",
+        "model_label": "Rule-Based Empirical Posterior + Context Boosts",
+        "finalized_samples": 24,
+        "claimed_samples": 17,
+        "expired_samples": 7,
+        "ml_threshold": 50,
+        "reason": "Insufficient labelled rescue offers for ML (24/50 required, minority=7/8); retaining transparent rule-based estimator."
+      },
+      "recent_offers_audit": [
+        {
+          "id": 24,
+          "food_name": "Masala Dosa",
+          "original_price": "60.00",
+          "rescue_price": "54.00",
+          "quantity_claimed": 1,
+          "quantity_available": 0,
+          "offer_status": "CLAIMED",
+          "safety_verified": 1,
+          "strategy_variant": "adaptive_bayesian",
+          "predicted_claim_prob": 0.96,
+          "recommended_window_minutes": 50,
+          "created_at": "2026-12-08 11:34:20.506765"
+        },
+        {
+          "id": 23,
+          "food_name": "Masala Dosa",
+          "original_price": "60.00",
+          "rescue_price": "54.00",
+          "quantity_claimed": 1,
+          "quantity_available": 0,
+          "offer_status": "CLAIMED",
+          "safety_verified": 1,
+          "strategy_variant": "adaptive_bayesian",
+          "predicted_claim_prob": 0.96,
+          "recommended_window_minutes": 35,
+          "created_at": "2026-12-08 11:05:43.331363"
+        },
+        {
+          "id": 22,
+          "food_name": "Masala Dosa",
+          "original_price": "60.00",
+          "rescue_price": "54.00",
+          "quantity_claimed": 1,
+          "quantity_available": 0,
+          "offer_status": "CLAIMED",
+          "safety_verified": 1,
+          "strategy_variant": "adaptive_bayesian",
+          "predicted_claim_prob": 0.949,
+          "recommended_window_minutes": 50,
+          "created_at": "2026-12-08 11:04:02.030152"
+        },
+        {
+          "id": 21,
+          "food_name": "Masala Dosa",
+          "original_price": "60.00",
+          "rescue_price": "54.00",
+          "quantity_claimed": 1,
+          "quantity_available": 0,
+          "offer_status": "CLAIMED",
+          "safety_verified": 1,
+          "strategy_variant": "adaptive_bayesian",
+          "predicted_claim_prob": 0.935,
+          "recommended_window_minutes": 50,
+          "created_at": "2026-12-08 11:02:08.979399"
+        },
+        {
+          "id": 20,
+          "food_name": "Masala Dosa",
+          "original_price": "60.00",
+          "rescue_price": "54.00",
+          "quantity_claimed": 1,
+          "quantity_available": 0,
+          "offer_status": "CLAIMED",
+          "safety_verified": 1,
+          "strategy_variant": "adaptive_bayesian",
+          "predicted_claim_prob": 0.75,
+          "recommended_window_minutes": 45,
+          "created_at": "2026-12-08 10:46:21.144357"
+        },
+        {
+          "id": 19,
+          "food_name": "Signature Cold Coffee with Ice Cream",
+          "original_price": "55.00",
+          "rescue_price": "49.50",
+          "quantity_claimed": 0,
+          "quantity_available": 1,
+          "offer_status": "EXPIRED",
+          "safety_verified": 1,
+          "strategy_variant": "adaptive_bayesian",
+          "predicted_claim_prob": 0.75,
+          "recommended_window_minutes": 45,
+          "created_at": "2026-11-10 12:17:51.666508"
+        },
+        {
+          "id": 18,
+          "food_name": "Mumbai Vada Pav",
+          "original_price": "25.00",
+          "rescue_price": "22.50",
+          "quantity_claimed": 0,
+          "quantity_available": 2,
+          "offer_status": "EXPIRED",
+          "safety_verified": 1,
+          "strategy_variant": "adaptive_bayesian",
+          "predicted_claim_prob": 0.75,
+          "recommended_window_minutes": 45,
+          "created_at": "2026-11-10 12:17:51.587715"
+        },
+        {
+          "id": 17,
+          "food_name": "Hot Gulab Jamun (2 pcs)",
+          "original_price": "40.00",
+          "rescue_price": "36.00",
+          "quantity_claimed": 2,
+          "quantity_available": 0,
+          "offer_status": "CLAIMED",
+          "safety_verified": 1,
+          "strategy_variant": "adaptive_bayesian",
+          "predicted_claim_prob": 0.75,
+          "recommended_window_minutes": 45,
+          "created_at": "2026-11-04 14:39:59.225970"
+        }
+      ],
+      "total_rescue_revenue": 900.0,
+      "food_waste_saved_valuation": 1000.0,
+      "food_waste_saved_kg": 4.25,
+      "waste_measurement_method": "Measured strictly over safety-verified CLAIMED rescue portions using category portion weights (Main Course 0.40kg, Value Combos 0.45kg, Breakfast/Snacks/Beverages 0.25kg, Desserts 0.15kg); expired, unverified, and discarded portions are excluded."
+    },
+    "food_rescue_offers_detail": [
+      {
+        "id": 1,
+        "food_name": "Masala Dosa",
+        "original_price": 60.0,
+        "rescue_price": 54.0,
+        "quantity_available": 0,
+        "quantity_claimed": 1,
+        "offer_status": "CLAIMED",
+        "safety_verified": 1,
+        "recommended_window_minutes": 45,
+        "strategy_variant": "adaptive_bayesian",
+        "created_at": "2026-10-09 18:12:28"
+      },
+      {
+        "id": 2,
+        "food_name": "Masala Dosa",
+        "original_price": 60.0,
+        "rescue_price": 54.0,
+        "quantity_available": 0,
+        "quantity_claimed": 1,
+        "offer_status": "CLAIMED",
+        "safety_verified": 1,
+        "recommended_window_minutes": 45,
+        "strategy_variant": "adaptive_bayesian",
+        "created_at": "2026-10-09 18:24:52"
+      },
+      {
+        "id": 3,
+        "food_name": "Hot Gulab Jamun (2 pcs)",
+        "original_price": 40.0,
+        "rescue_price": 36.0,
+        "quantity_available": 1,
+        "quantity_claimed": 0,
+        "offer_status": "EXPIRED",
+        "safety_verified": 1,
+        "recommended_window_minutes": 45,
+        "strategy_variant": "adaptive_bayesian",
+        "created_at": "2026-10-09 18:31:46"
+      },
+      {
+        "id": 4,
+        "food_name": "Chocolate Brownie with Fudge",
+        "original_price": 65.0,
+        "rescue_price": 58.5,
+        "quantity_available": 0,
+        "quantity_claimed": 1,
+        "offer_status": "CLAIMED",
+        "safety_verified": 1,
+        "recommended_window_minutes": 45,
+        "strategy_variant": "adaptive_bayesian",
+        "created_at": "2026-10-09 18:31:46"
+      },
+      {
+        "id": 5,
+        "food_name": "Hyderabadi Veg Dum Biryani",
+        "original_price": 120.0,
+        "rescue_price": 108.0,
+        "quantity_available": 1,
+        "quantity_claimed": 0,
+        "offer_status": "EXPIRED",
+        "safety_verified": 1,
+        "recommended_window_minutes": 45,
+        "strategy_variant": "adaptive_bayesian",
+        "created_at": "2026-10-09 18:31:46"
+      },
+      {
+        "id": 6,
+        "food_name": "Special Masala Chai (Kulhad)",
+        "original_price": 20.0,
+        "rescue_price": 18.0,
+        "quantity_available": 0,
+        "quantity_claimed": 1,
+        "offer_status": "CLAIMED",
+        "safety_verified": 1,
+        "recommended_window_minutes": 45,
+        "strategy_variant": "adaptive_bayesian",
+        "created_at": "2026-10-09 18:39:17"
+      },
+      {
+        "id": 7,
+        "food_name": "Special Masala Chai (Kulhad)",
+        "original_price": 18.0,
+        "rescue_price": 16.2,
+        "quantity_available": 1,
+        "quantity_claimed": 0,
+        "offer_status": "EXPIRED",
+        "safety_verified": 1,
+        "recommended_window_minutes": 45,
+        "strategy_variant": "adaptive_bayesian",
+        "created_at": "2026-10-09 18:40:21"
+      },
+      {
+        "id": 8,
+        "food_name": "Masala Dosa",
+        "original_price": 60.0,
+        "rescue_price": 54.0,
+        "quantity_available": 0,
+        "quantity_claimed": 1,
+        "offer_status": "CLAIMED",
+        "safety_verified": 1,
+        "recommended_window_minutes": 45,
+        "strategy_variant": "adaptive_bayesian",
+        "created_at": "2026-10-09 19:06:01"
+      },
+      {
+        "id": 9,
+        "food_name": "Special Masala Chai (Kulhad)",
+        "original_price": 20.0,
+        "rescue_price": 18.0,
+        "quantity_available": 0,
+        "quantity_claimed": 1,
+        "offer_status": "CLAIMED",
+        "safety_verified": 1,
+        "recommended_window_minutes": 45,
+        "strategy_variant": "adaptive_bayesian",
+        "created_at": "2026-10-09 19:30:20"
+      },
+      {
+        "id": 10,
+        "food_name": "Signature Cold Coffee with Ice Cream",
+        "original_price": 55.0,
+        "rescue_price": 49.5,
+        "quantity_available": 0,
+        "quantity_claimed": 1,
+        "offer_status": "CLAIMED",
+        "safety_verified": 1,
+        "recommended_window_minutes": 45,
+        "strategy_variant": "adaptive_bayesian",
+        "created_at": "2026-10-10 07:38:51"
+      },
+      {
+        "id": 11,
+        "food_name": "Hyderabadi Veg Dum Biryani",
+        "original_price": 120.0,
+        "rescue_price": 108.0,
+        "quantity_available": 2,
+        "quantity_claimed": 0,
+        "offer_status": "EXPIRED",
+        "safety_verified": 1,
+        "recommended_window_minutes": 45,
+        "strategy_variant": "adaptive_bayesian",
+        "created_at": "2026-10-10 12:08:54"
+      },
+      {
+        "id": 12,
+        "food_name": "Masala Dosa",
+        "original_price": 60.0,
+        "rescue_price": 54.0,
+        "quantity_available": 0,
+        "quantity_claimed": 1,
+        "offer_status": "CLAIMED",
+        "safety_verified": 1,
+        "recommended_window_minutes": 45,
+        "strategy_variant": "adaptive_bayesian",
+        "created_at": "2026-10-10 12:08:54"
+      },
+      {
+        "id": 13,
+        "food_name": "Paneer Butter Masala with 2 Naan",
+        "original_price": 130.0,
+        "rescue_price": 117.0,
+        "quantity_available": 0,
+        "quantity_claimed": 1,
+        "offer_status": "CLAIMED",
+        "safety_verified": 1,
+        "recommended_window_minutes": 45,
+        "strategy_variant": "adaptive_bayesian",
+        "created_at": "2026-10-22 20:18:39"
+      },
+      {
+        "id": 14,
+        "food_name": "Special Masala Chai (Kulhad)",
+        "original_price": 20.0,
+        "rescue_price": 18.0,
+        "quantity_available": 1,
+        "quantity_claimed": 0,
+        "offer_status": "EXPIRED",
+        "safety_verified": 1,
+        "recommended_window_minutes": 45,
+        "strategy_variant": "adaptive_bayesian",
+        "created_at": "2026-10-23 10:09:17"
+      },
+      {
+        "id": 15,
+        "food_name": "Mumbai Vada Pav",
+        "original_price": 25.0,
+        "rescue_price": 22.5,
+        "quantity_available": 0,
+        "quantity_claimed": 1,
+        "offer_status": "CLAIMED",
+        "safety_verified": 1,
+        "recommended_window_minutes": 45,
+        "strategy_variant": "adaptive_bayesian",
+        "created_at": "2026-10-23 10:09:17"
+      },
+      {
+        "id": 16,
+        "food_name": "Chocolate Brownie with Fudge",
+        "original_price": 65.0,
+        "rescue_price": 58.5,
+        "quantity_available": 0,
+        "quantity_claimed": 1,
+        "offer_status": "CLAIMED",
+        "safety_verified": 1,
+        "recommended_window_minutes": 45,
+        "strategy_variant": "adaptive_bayesian",
+        "created_at": "2026-11-04 14:39:59"
+      },
+      {
+        "id": 17,
+        "food_name": "Hot Gulab Jamun (2 pcs)",
+        "original_price": 40.0,
+        "rescue_price": 36.0,
+        "quantity_available": 0,
+        "quantity_claimed": 2,
+        "offer_status": "CLAIMED",
+        "safety_verified": 1,
+        "recommended_window_minutes": 45,
+        "strategy_variant": "adaptive_bayesian",
+        "created_at": "2026-11-04 14:39:59"
+      },
+      {
+        "id": 18,
+        "food_name": "Mumbai Vada Pav",
+        "original_price": 25.0,
+        "rescue_price": 22.5,
+        "quantity_available": 2,
+        "quantity_claimed": 0,
+        "offer_status": "EXPIRED",
+        "safety_verified": 1,
+        "recommended_window_minutes": 45,
+        "strategy_variant": "adaptive_bayesian",
+        "created_at": "2026-11-10 12:17:51"
+      },
+      {
+        "id": 19,
+        "food_name": "Signature Cold Coffee with Ice Cream",
+        "original_price": 55.0,
+        "rescue_price": 49.5,
+        "quantity_available": 1,
+        "quantity_claimed": 0,
+        "offer_status": "EXPIRED",
+        "safety_verified": 1,
+        "recommended_window_minutes": 45,
+        "strategy_variant": "adaptive_bayesian",
+        "created_at": "2026-11-10 12:17:51"
+      },
+      {
+        "id": 20,
+        "food_name": "Masala Dosa",
+        "original_price": 60.0,
+        "rescue_price": 54.0,
+        "quantity_available": 0,
+        "quantity_claimed": 1,
+        "offer_status": "CLAIMED",
+        "safety_verified": 1,
+        "recommended_window_minutes": 45,
+        "strategy_variant": "adaptive_bayesian",
+        "created_at": "2026-12-08 10:46:21"
+      },
+      {
+        "id": 21,
+        "food_name": "Masala Dosa",
+        "original_price": 60.0,
+        "rescue_price": 54.0,
+        "quantity_available": 0,
+        "quantity_claimed": 1,
+        "offer_status": "CLAIMED",
+        "safety_verified": 1,
+        "recommended_window_minutes": 50,
+        "strategy_variant": "adaptive_bayesian",
+        "created_at": "2026-12-08 11:02:08"
+      },
+      {
+        "id": 22,
+        "food_name": "Masala Dosa",
+        "original_price": 60.0,
+        "rescue_price": 54.0,
+        "quantity_available": 0,
+        "quantity_claimed": 1,
+        "offer_status": "CLAIMED",
+        "safety_verified": 1,
+        "recommended_window_minutes": 50,
+        "strategy_variant": "adaptive_bayesian",
+        "created_at": "2026-12-08 11:04:02"
+      },
+      {
+        "id": 23,
+        "food_name": "Masala Dosa",
+        "original_price": 60.0,
+        "rescue_price": 54.0,
+        "quantity_available": 0,
+        "quantity_claimed": 1,
+        "offer_status": "CLAIMED",
+        "safety_verified": 1,
+        "recommended_window_minutes": 35,
+        "strategy_variant": "adaptive_bayesian",
+        "created_at": "2026-12-08 11:05:43"
+      },
+      {
+        "id": 24,
+        "food_name": "Masala Dosa",
+        "original_price": 60.0,
+        "rescue_price": 54.0,
+        "quantity_available": 0,
+        "quantity_claimed": 1,
+        "offer_status": "CLAIMED",
+        "safety_verified": 1,
+        "recommended_window_minutes": 50,
+        "strategy_variant": "adaptive_bayesian",
+        "created_at": "2026-12-08 11:34:20"
+      }
+    ],
+    "mlops_data_quality": {
+      "total_orders": 111,
+      "distinct_order_days": 10,
+      "demand_real_data_ready": false,
+      "observed_prep_duration_rows": 0,
+      "independent_crowd_observations": 0,
+      "recommendation_interactions": 0,
+      "feedback_reviews": 8,
+      "food_rescue_offers": 24,
+      "logged_inferences": 53,
+      "completeness_score_pct": 29.8
+    }
+  },
+  "demand_forecasting": {
+    "dataset_info": {
+      "source": "real_db_strict",
+      "real_days": 10,
+      "real_order_item_rows": 39,
+      "real_panel_rows": 250,
+      "bootstrap_panel_rows": 0,
+      "total_panel_rows": 250,
+      "date_start": "2026-10-07",
+      "date_end": "2026-12-08",
+      "data_quality": {
+        "total_orders_inspected": 111,
+        "cancelled_orders_excluded": 40,
+        "raw_order_lines_inspected": 160,
+        "missing_value_rows_dropped": 0,
+        "non_positive_qty_dropped": 0,
+        "invalid_or_future_timestamps_dropped": 0,
+        "duplicate_order_lines_merged": 0,
+        "clean_daily_item_records": 39,
+        "distinct_real_days": 10,
+        "has_sufficient_real_history": false,
+        "sufficiency_status": "LIMITED_REAL_HISTORY",
+        "sufficiency_message": "Limited historical coverage (10 active operating days < 14-day threshold; single-session variance may affect generalization)."
+      },
+      "note": "100% real DB observations (10 operating days, 250 food-day rows; zero synthetic evaluation targets)."
+    },
+    "feature_columns": [
+      "food_id",
+      "category_id",
+      "price",
+      "prep_time_minutes",
+      "is_veg",
+      "day_of_week",
+      "is_weekend",
+      "dow_sin",
+      "dow_cos",
+      "is_holiday",
+      "is_exam",
+      "is_special_event",
+      "calendar_multiplier",
+      "advance_bookings",
+      "prior_promo_rate",
+      "active_coupon_count",
+      "lag_1d",
+      "lag_3d",
+      "lag_7d",
+      "rolling_3d_mean",
+      "rolling_7d_mean",
+      "rolling_14d_mean",
+      "rolling_7d_std",
+      "prior_expanding_mean",
+      "recent_trend_ratio"
+    ],
+    "split_dates": {
+      "train": [
+        "2026-10-07",
+        "2026-10-08",
+        "2026-10-09",
+        "2026-10-10",
+        "2026-10-13",
+        "2026-10-22"
+      ],
+      "validation": [
+        "2026-10-23",
+        "2026-11-04"
+      ],
+      "test": [
+        "2026-11-10",
+        "2026-12-08"
+      ]
+    },
+    "seeds": [
+      7,
+      21,
+      42,
+      77,
+      99
+    ],
+    "multi_seed_comparison": [
+      {
+        "model": "Naive Mean Baseline",
+        "num_features": 1,
+        "mae": {
+          "mean": 0.4733,
+          "std": 0.0
+        },
+        "rmse": {
+          "mean": 1.4322,
+          "std": 0.0
+        },
+        "r2": {
+          "mean": 0.4667,
+          "std": 0.0
+        },
+        "wape": {
+          "mean": 107.58,
+          "std": 0.0
+        },
+        "wf_mae": {
+          "mean": 0.9511,
+          "std": 0.0
+        },
+        "wf_rmse": {
+          "mean": 1.8984,
+          "std": 0.0
+        },
+        "wf_wape": {
+          "mean": 139.86,
+          "std": 0.0
+        }
+      },
+      {
+        "model": "Baseline RF (5 Static Feats)",
+        "num_features": 5,
+        "mae": {
+          "mean": 0.5209,
+          "std": 0.0092
+        },
+        "rmse": {
+          "mean": 1.4969,
+          "std": 0.0227
+        },
+        "r2": {
+          "mean": 0.4174,
+          "std": 0.0177
+        },
+        "wape": {
+          "mean": 118.38,
+          "std": 2.0837
+        },
+        "wf_mae": {
+          "mean": 1.0255,
+          "std": 0.0081
+        },
+        "wf_rmse": {
+          "mean": 2.3112,
+          "std": 0.0114
+        },
+        "wf_wape": {
+          "mean": 150.81,
+          "std": 1.1889
+        }
+      },
+      {
+        "model": "RandomForestRegressor (25 Feats)",
+        "num_features": 25,
+        "mae": {
+          "mean": 0.8053,
+          "std": 0.0601
+        },
+        "rmse": {
+          "mean": 1.5923,
+          "std": 0.0337
+        },
+        "r2": {
+          "mean": 0.3405,
+          "std": 0.0278
+        },
+        "wape": {
+          "mean": 183.014,
+          "std": 13.6585
+        },
+        "wf_mae": {
+          "mean": 0.8797,
+          "std": 0.0237
+        },
+        "wf_rmse": {
+          "mean": 1.7774,
+          "std": 0.0131
+        },
+        "wf_wape": {
+          "mean": 129.368,
+          "std": 3.4873
+        }
+      },
+      {
+        "model": "GradientBoostingRegressor (25 Feats)",
+        "num_features": 25,
+        "mae": {
+          "mean": 0.9222,
+          "std": 0.0817
+        },
+        "rmse": {
+          "mean": 1.7734,
+          "std": 0.0214
+        },
+        "r2": {
+          "mean": 0.1822,
+          "std": 0.0198
+        },
+        "wape": {
+          "mean": 209.602,
+          "std": 18.5668
+        },
+        "wf_mae": {
+          "mean": 0.8524,
+          "std": 0.0218
+        },
+        "wf_rmse": {
+          "mean": 1.6374,
+          "std": 0.0146
+        },
+        "wf_wape": {
+          "mean": 125.346,
+          "std": 3.213
+        }
+      },
+      {
+        "model": "HistGradientBoostingRegressor (25 Feats)",
+        "num_features": 25,
+        "mae": {
+          "mean": 0.5023,
+          "std": 0.0
+        },
+        "rmse": {
+          "mean": 1.6553,
+          "std": 0.0
+        },
+        "r2": {
+          "mean": 0.2876,
+          "std": 0.0
+        },
+        "wape": {
+          "mean": 114.16,
+          "std": 0.0
+        },
+        "wf_mae": {
+          "mean": 0.7413,
+          "std": 0.0
+        },
+        "wf_rmse": {
+          "mean": 1.6692,
+          "std": 0.0
+        },
+        "wf_wape": {
+          "mean": 109.02,
+          "std": 0.0
+        }
+      }
+    ],
+    "ablation_study": [
+      {
+        "feature_group": "A. Static Baseline (5 feats)",
+        "num_features": 5,
+        "mae": {
+          "mean": 0.6084,
+          "std": 0.0
+        },
+        "rmse": {
+          "mean": 1.6891,
+          "std": 0.0
+        },
+        "r2": {
+          "mean": 0.2583,
+          "std": 0.0
+        },
+        "wape": {
+          "mean": 138.27,
+          "std": 0.0
+        }
+      },
+      {
+        "feature_group": "B. Static + Causal Lags & Rolling (14 feats)",
+        "num_features": 14,
+        "mae": {
+          "mean": 0.5707,
+          "std": 0.0
+        },
+        "rmse": {
+          "mean": 1.7475,
+          "std": 0.0
+        },
+        "r2": {
+          "mean": 0.2061,
+          "std": 0.0
+        },
+        "wape": {
+          "mean": 129.7,
+          "std": 0.0
+        }
+      },
+      {
+        "feature_group": "C. Menu + Calendar + Events + Bookings + Promo (16 feats)",
+        "num_features": 16,
+        "mae": {
+          "mean": 0.5678,
+          "std": 0.0
+        },
+        "rmse": {
+          "mean": 1.5719,
+          "std": 0.0
+        },
+        "r2": {
+          "mean": 0.3576,
+          "std": 0.0
+        },
+        "wape": {
+          "mean": 129.06,
+          "std": 0.0
+        }
+      },
+      {
+        "feature_group": "D. Full Feature Set (25 feats)",
+        "num_features": 25,
+        "mae": {
+          "mean": 0.5023,
+          "std": 0.0
+        },
+        "rmse": {
+          "mean": 1.6553,
+          "std": 0.0
+        },
+        "r2": {
+          "mean": 0.2876,
+          "std": 0.0
+        },
+        "wape": {
+          "mean": 114.16,
+          "std": 0.0
+        }
+      }
+    ],
+    "oos_daily_history": [
+      {
+        "date": "2026-10-23",
+        "split": "Validation",
+        "actual_units": 1,
+        "predicted_units": 6.6,
+        "forecast_error": -5.61,
+        "abs_error": 5.61,
+        "wape_pct": 561.0
+      },
+      {
+        "date": "2026-11-04",
+        "split": "Validation",
+        "actual_units": 61,
+        "predicted_units": 24.3,
+        "forecast_error": 36.69,
+        "abs_error": 36.69,
+        "wape_pct": 60.1
+      },
+      {
+        "date": "2026-11-10",
+        "split": "Held-Out Test",
+        "actual_units": 2,
+        "predicted_units": 6.1,
+        "forecast_error": -4.14,
+        "abs_error": 4.14,
+        "wape_pct": 207.0
+      },
+      {
+        "date": "2026-12-08",
+        "split": "Held-Out Test",
+        "actual_units": 20,
+        "predicted_units": 5.9,
+        "forecast_error": 14.14,
+        "abs_error": 14.14,
+        "wape_pct": 70.7
+      }
+    ],
+    "per_item_evaluation": [
+      {
+        "food_id": 1,
+        "food_name": "Masala Dosa",
+        "test_days": 2,
+        "actual_total": 10.0,
+        "predicted_total": 4.29,
+        "bias": -2.855,
+        "mae": 5.0,
+        "rmse": 5.7578,
+        "wape": 100.0
+      },
+      {
+        "food_id": 18,
+        "food_name": "Signature Cold Coffee with Ice Cream",
+        "test_days": 2,
+        "actual_total": 10.0,
+        "predicted_total": 4.2,
+        "bias": -2.898,
+        "mae": 5.0,
+        "rmse": 5.7793,
+        "wape": 100.0
+      },
+      {
+        "food_id": 23,
+        "food_name": "Chocolate Brownie with Fudge",
+        "test_days": 2,
+        "actual_total": 1.0,
+        "predicted_total": 0.2,
+        "bias": -0.402,
+        "mae": 0.4024,
+        "rmse": 0.569,
+        "wape": 80.47
+      },
+      {
+        "food_id": 5,
+        "food_name": "Mumbai Vada Pav",
+        "test_days": 2,
+        "actual_total": 1.0,
+        "predicted_total": 0.0,
+        "bias": -0.5,
+        "mae": 0.5,
+        "rmse": 0.7071,
+        "wape": 100.0
+      },
+      {
+        "food_id": 2,
+        "food_name": "Steamed Idli Sambar (2 pcs)",
+        "test_days": 2,
+        "actual_total": 0.0,
+        "predicted_total": 1.75,
+        "bias": 0.877,
+        "mae": 0.8765,
+        "rmse": 0.8765,
+        "wape": 0.0
+      },
+      {
+        "food_id": 10,
+        "food_name": "Crispy French Fries (Peri-Peri)",
+        "test_days": 2,
+        "actual_total": 0.0,
+        "predicted_total": 1.14,
+        "bias": 0.572,
+        "mae": 0.5724,
+        "rmse": 0.5724,
+        "wape": 0.0
+      },
+      {
+        "food_id": 15,
+        "food_name": "Paneer Butter Masala with 2 Naan",
+        "test_days": 2,
+        "actual_total": 0.0,
+        "predicted_total": 0.31,
+        "bias": 0.154,
+        "mae": 0.1544,
+        "rmse": 0.1607,
+        "wape": 0.0
+      },
+      {
+        "food_id": 12,
+        "food_name": "Farmhouse Cheesy Pizza (8 inch)",
+        "test_days": 2,
+        "actual_total": 0.0,
+        "predicted_total": 0.09,
+        "bias": 0.045,
+        "mae": 0.0447,
+        "rmse": 0.0447,
+        "wape": 0.0
+      },
+      {
+        "food_id": 16,
+        "food_name": "Chole Bhature (2 pcs)",
+        "test_days": 2,
+        "actual_total": 0.0,
+        "predicted_total": 0.01,
+        "bias": 0.007,
+        "mae": 0.0074,
+        "rmse": 0.0074,
+        "wape": 0.0
+      },
+      {
+        "food_id": 3,
+        "food_name": "Crispy Medu Vada (2 pcs)",
+        "test_days": 2,
+        "actual_total": 0.0,
+        "predicted_total": 0.0,
+        "bias": 0.0,
+        "mae": 0.0,
+        "rmse": 0.0,
+        "wape": 0.0
+      },
+      {
+        "food_id": 4,
+        "food_name": "Poha with Sev & Peanuts",
+        "test_days": 2,
+        "actual_total": 0.0,
+        "predicted_total": 0.0,
+        "bias": 0.0,
+        "mae": 0.0,
+        "rmse": 0.0,
+        "wape": 0.0
+      },
+      {
+        "food_id": 6,
+        "food_name": "Punjabi Samosa (2 pcs)",
+        "test_days": 2,
+        "actual_total": 0.0,
+        "predicted_total": 0.0,
+        "bias": 0.0,
+        "mae": 0.0,
+        "rmse": 0.0,
+        "wape": 0.0
+      },
+      {
+        "food_id": 7,
+        "food_name": "Kolhapuri Misal Pav",
+        "test_days": 2,
+        "actual_total": 0.0,
+        "predicted_total": 0.0,
+        "bias": 0.0,
+        "mae": 0.0,
+        "rmse": 0.0,
+        "wape": 0.0
+      },
+      {
+        "food_id": 8,
+        "food_name": "Grilled Cheese Sandwich",
+        "test_days": 2,
+        "actual_total": 0.0,
+        "predicted_total": 0.0,
+        "bias": 0.0,
+        "mae": 0.0,
+        "rmse": 0.0,
+        "wape": 0.0
+      },
+      {
+        "food_id": 9,
+        "food_name": "Paneer Tikka Kathi Roll",
+        "test_days": 2,
+        "actual_total": 0.0,
+        "predicted_total": 0.0,
+        "bias": 0.0,
+        "mae": 0.0,
+        "rmse": 0.0,
+        "wape": 0.0
+      },
+      {
+        "food_id": 11,
+        "food_name": "Cheesy Veg Burger",
+        "test_days": 2,
+        "actual_total": 0.0,
+        "predicted_total": 0.0,
+        "bias": 0.0,
+        "mae": 0.0,
+        "rmse": 0.0,
+        "wape": 0.0
+      },
+      {
+        "food_id": 13,
+        "food_name": "Hyderabadi Veg Dum Biryani",
+        "test_days": 2,
+        "actual_total": 0.0,
+        "predicted_total": 0.0,
+        "bias": 0.0,
+        "mae": 0.0,
+        "rmse": 0.0,
+        "wape": 0.0
+      },
+      {
+        "food_id": 14,
+        "food_name": "Special Deluxe Student Thali",
+        "test_days": 2,
+        "actual_total": 0.0,
+        "predicted_total": 0.0,
+        "bias": 0.0,
+        "mae": 0.0,
+        "rmse": 0.0,
+        "wape": 0.0
+      },
+      {
+        "food_id": 17,
+        "food_name": "Dal Khichdi with Desi Ghee",
+        "test_days": 2,
+        "actual_total": 0.0,
+        "predicted_total": 0.0,
+        "bias": 0.0,
+        "mae": 0.0,
+        "rmse": 0.0,
+        "wape": 0.0
+      },
+      {
+        "food_id": 19,
+        "food_name": "Special Masala Chai (Kulhad)",
+        "test_days": 2,
+        "actual_total": 0.0,
+        "predicted_total": 0.0,
+        "bias": 0.0,
+        "mae": 0.0,
+        "rmse": 0.0,
+        "wape": 0.0
+      },
+      {
+        "food_id": 20,
+        "food_name": "Sweet Punjabi Mango Lassi",
+        "test_days": 2,
+        "actual_total": 0.0,
+        "predicted_total": 0.0,
+        "bias": 0.0,
+        "mae": 0.0,
+        "rmse": 0.0,
+        "wape": 0.0
+      },
+      {
+        "food_id": 21,
+        "food_name": "Fresh Mint Lemonade (Mojito)",
+        "test_days": 2,
+        "actual_total": 0.0,
+        "predicted_total": 0.0,
+        "bias": 0.0,
+        "mae": 0.0,
+        "rmse": 0.0,
+        "wape": 0.0
+      },
+      {
+        "food_id": 22,
+        "food_name": "Hot Gulab Jamun (2 pcs)",
+        "test_days": 2,
+        "actual_total": 0.0,
+        "predicted_total": 0.0,
+        "bias": 0.0,
+        "mae": 0.0,
+        "rmse": 0.0,
+        "wape": 0.0
+      },
+      {
+        "food_id": 24,
+        "food_name": "Power Combo: 2 Vada Pav + Cold Coffee",
+        "test_days": 2,
+        "actual_total": 0.0,
+        "predicted_total": 0.0,
+        "bias": 0.0,
+        "mae": 0.0,
+        "rmse": 0.0,
+        "wape": 0.0
+      },
+      {
+        "food_id": 25,
+        "food_name": "Lunch Combo: Biryani + Cold Drink + Gulab Jamun",
+        "test_days": 2,
+        "actual_total": 0.0,
+        "predicted_total": 0.0,
+        "bias": 0.0,
+        "mae": 0.0,
+        "rmse": 0.0,
+        "wape": 0.0
+      }
+    ],
+    "feature_importances": {
+      "lag_7d": 0.7791,
+      "food_id": 0.1453,
+      "recent_trend_ratio": 0.0501,
+      "rolling_7d_mean": 0.025,
+      "rolling_3d_mean": 0.0003,
+      "price": 0.0001,
+      "prep_time_minutes": 0.0001,
+      "category_id": 0.0,
+      "is_veg": 0.0,
+      "day_of_week": 0.0,
+      "is_weekend": 0.0,
+      "dow_sin": 0.0,
+      "dow_cos": 0.0,
+      "is_holiday": 0.0,
+      "is_exam": 0.0,
+      "is_special_event": 0.0,
+      "calendar_multiplier": 0.0,
+      "advance_bookings": 0.0,
+      "prior_promo_rate": 0.0,
+      "active_coupon_count": 0.0,
+      "lag_1d": 0.0,
+      "lag_3d": 0.0,
+      "rolling_14d_mean": 0.0,
+      "rolling_7d_std": 0.0,
+      "prior_expanding_mean": 0.0
+    },
+    "skipped_models": [
+      {
+        "algorithm": "XGBRegressor",
+        "reason": "xgboost package not installed in active environment"
+      }
+    ]
+  },
+  "crowd_prediction": {
+    "dataset_info": {
+      "source": "real_db_proxy_only",
+      "observed_orders_used": 71,
+      "observed_days": 10,
+      "independent_observations_count": 0,
+      "proxy_rule_rows": 220,
+      "observed_slot_rows": 220,
+      "prior_rows_added": 0,
+      "total_rows": 220,
+      "label_audit": {
+        "independent_observations_count": 0,
+        "proxy_rule_rows": 220,
+        "synthetic_prior_rows": 0,
+        "independent_coverage_pct": 0.0,
+        "are_labels_rule_generated": true,
+        "proxy_rule_circularity_warning": "Active DB has 0 independent crowd_observations; labels derive from _density_score_to_label over orders/portions/bookings, so held-out proxy accuracy approximates that rule rather than physical headcount.",
+        "audit_summary": "0 independent physical crowd observations (0.0% of observed slots); 220 slots labeled via deterministic transactional proxy rule (_density_score_to_label)."
+      },
+      "note": "0 independent physical crowd observations (0.0% of observed slots); 220 slots labeled via deterministic transactional proxy rule (_density_score_to_label)."
+    },
+    "feature_columns": [
+      "hour_float",
+      "slot_sin",
+      "slot_cos",
+      "day_of_week",
+      "is_lunch",
+      "is_tea",
+      "is_weekend",
+      "is_college_event",
+      "calendar_multiplier",
+      "active_orders",
+      "active_bookings",
+      "table_occupancy_pct",
+      "causal_slot_avg_orders",
+      "historical_occupancy_pct",
+      "kitchen_workload",
+      "observed_queue_length"
+    ],
+    "class_distribution_full": {
+      "LOW": 205,
+      "MEDIUM": 7,
+      "HIGH": 3,
+      "VERY HIGH": 5
+    },
+    "class_distribution_test": {
+      "LOW": 57,
+      "MEDIUM": 5,
+      "HIGH": 1,
+      "VERY HIGH": 3
+    },
+    "train_dates": [
+      "2026-10-07",
+      "2026-10-08",
+      "2026-10-09",
+      "2026-10-10",
+      "2026-10-13",
+      "2026-10-22",
+      "2026-10-23"
+    ],
+    "test_dates": [
+      "2026-11-04",
+      "2026-11-10",
+      "2026-12-08"
+    ],
+    "labels": [
+      "LOW",
+      "MEDIUM",
+      "HIGH",
+      "VERY HIGH"
+    ],
+    "multi_seed_comparison": [
+      {
+        "model": "Baseline RF (6 Legacy Feats)",
+        "accuracy": {
+          "mean": 0.8333,
+          "std": 0.0
+        },
+        "precision": {
+          "mean": 0.7422,
+          "std": 0.0
+        },
+        "recall": {
+          "mean": 0.8333,
+          "std": 0.0
+        },
+        "weighted_f1": {
+          "mean": 0.7851,
+          "std": 0.0
+        },
+        "macro_f1": {
+          "mean": 0.2273,
+          "std": 0.0
+        },
+        "brier_score": {
+          "mean": 0.3029,
+          "std": 0.0048
+        },
+        "confusion_matrix_seed42": [
+          [
+            55,
+            1,
+            0,
+            1
+          ],
+          [
+            5,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            3,
+            0,
+            0,
+            0
+          ]
+        ]
+      },
+      {
+        "model": "RandomForest (16 Feats, balanced_subsample)",
+        "accuracy": {
+          "mean": 0.903,
+          "std": 0.0074
+        },
+        "precision": {
+          "mean": 0.8219,
+          "std": 0.006
+        },
+        "recall": {
+          "mean": 0.903,
+          "std": 0.0074
+        },
+        "weighted_f1": {
+          "mean": 0.8595,
+          "std": 0.0078
+        },
+        "macro_f1": {
+          "mean": 0.4667,
+          "std": 0.0255
+        },
+        "brier_score": {
+          "mean": 0.0962,
+          "std": 0.0048
+        },
+        "confusion_matrix_seed42": [
+          [
+            57,
+            0,
+            0,
+            0
+          ],
+          [
+            5,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            3
+          ]
+        ]
+      },
+      {
+        "model": "HistGradientBoostingClassifier (16 Feats)",
+        "accuracy": {
+          "mean": 0.803,
+          "std": 0.0
+        },
+        "precision": {
+          "mean": 0.7383,
+          "std": 0.0
+        },
+        "recall": {
+          "mean": 0.803,
+          "std": 0.0
+        },
+        "weighted_f1": {
+          "mean": 0.7693,
+          "std": 0.0
+        },
+        "macro_f1": {
+          "mean": 0.2227,
+          "std": 0.0
+        },
+        "brier_score": {
+          "mean": 0.3333,
+          "std": 0.0
+        },
+        "confusion_matrix_seed42": [
+          [
+            53,
+            0,
+            0,
+            4
+          ],
+          [
+            5,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            3,
+            0,
+            0,
+            0
+          ]
+        ]
+      },
+      {
+        "model": "LogisticRegression (Scaled Balanced)",
+        "accuracy": {
+          "mean": 0.9091,
+          "std": 0.0
+        },
+        "precision": {
+          "mean": 0.8449,
+          "std": 0.0
+        },
+        "recall": {
+          "mean": 0.9091,
+          "std": 0.0
+        },
+        "weighted_f1": {
+          "mean": 0.8748,
+          "std": 0.0
+        },
+        "macro_f1": {
+          "mean": 0.5749,
+          "std": 0.0
+        },
+        "brier_score": {
+          "mean": 0.1171,
+          "std": 0.0
+        },
+        "confusion_matrix_seed42": [
+          [
+            57,
+            0,
+            0,
+            0
+          ],
+          [
+            4,
+            0,
+            0,
+            1
+          ],
+          [
+            0,
+            0,
+            1,
+            0
+          ],
+          [
+            0,
+            0,
+            1,
+            2
+          ]
+        ]
+      },
+      {
+        "model": "GradientBoostingClassifier (Uncalibrated)",
+        "accuracy": {
+          "mean": 0.9757,
+          "std": 0.0074
+        },
+        "precision": {
+          "mean": 0.9722,
+          "std": 0.0
+        },
+        "recall": {
+          "mean": 0.9757,
+          "std": 0.0074
+        },
+        "weighted_f1": {
+          "mean": 0.9725,
+          "std": 0.0045
+        },
+        "macro_f1": {
+          "mean": 0.6973,
+          "std": 0.0245
+        },
+        "brier_score": {
+          "mean": 0.0407,
+          "std": 0.0099
+        },
+        "confusion_matrix_seed42": [
+          [
+            57,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            5,
+            0,
+            0
+          ],
+          [
+            0,
+            1,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            3
+          ]
+        ]
+      },
+      {
+        "model": "Calibrated GradientBoostingClassifier (Sigmoid)",
+        "accuracy": {
+          "mean": 0.9757,
+          "std": 0.0074
+        },
+        "precision": {
+          "mean": 0.9722,
+          "std": 0.0
+        },
+        "recall": {
+          "mean": 0.9757,
+          "std": 0.0074
+        },
+        "weighted_f1": {
+          "mean": 0.9725,
+          "std": 0.0045
+        },
+        "macro_f1": {
+          "mean": 0.6973,
+          "std": 0.0245
+        },
+        "brier_score": {
+          "mean": 0.0407,
+          "std": 0.0099
+        },
+        "confusion_matrix_seed42": [
+          [
+            57,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            5,
+            0,
+            0
+          ],
+          [
+            0,
+            1,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            3
+          ]
+        ]
+      }
+    ],
+    "ablation_study": [
+      {
+        "ablation_variant": "A. Legacy Schedule + Bookings Only (6 feats)",
+        "num_features": 6,
+        "calibrated": false,
+        "accuracy": {
+          "mean": 0.8333,
+          "std": 0.0
+        },
+        "weighted_f1": {
+          "mean": 0.7851,
+          "std": 0.0
+        },
+        "macro_f1": {
+          "mean": 0.2273,
+          "std": 0.0
+        },
+        "brier_score": {
+          "mean": 0.3333,
+          "std": 0.0
+        }
+      },
+      {
+        "ablation_variant": "B. Advance Pre-Service Signal Only (12 feats, zero current-slot orders)",
+        "num_features": 12,
+        "calibrated": true,
+        "accuracy": {
+          "mean": 0.8636,
+          "std": 0.0
+        },
+        "weighted_f1": {
+          "mean": 0.8004,
+          "std": 0.0
+        },
+        "macro_f1": {
+          "mean": 0.2317,
+          "std": 0.0
+        },
+        "brier_score": {
+          "mean": 0.2751,
+          "std": 0.0012
+        }
+      },
+      {
+        "ablation_variant": "C. Full 16 Features (Uncalibrated GBC)",
+        "num_features": 16,
+        "calibrated": false,
+        "accuracy": {
+          "mean": 0.9757,
+          "std": 0.0074
+        },
+        "weighted_f1": {
+          "mean": 0.9725,
+          "std": 0.0045
+        },
+        "macro_f1": {
+          "mean": 0.6973,
+          "std": 0.0245
+        },
+        "brier_score": {
+          "mean": 0.0407,
+          "std": 0.0099
+        }
+      },
+      {
+        "ablation_variant": "D. Full 16 Features + Sigmoid Calibration (Final GBC)",
+        "num_features": 16,
+        "calibrated": true,
+        "accuracy": {
+          "mean": 0.9757,
+          "std": 0.0074
+        },
+        "weighted_f1": {
+          "mean": 0.9725,
+          "std": 0.0045
+        },
+        "macro_f1": {
+          "mean": 0.6973,
+          "std": 0.0245
+        },
+        "brier_score": {
+          "mean": 0.0407,
+          "std": 0.0099
+        }
+      }
+    ],
+    "baseline_cm_seed42": [
+      [
+        55,
+        1,
+        0,
+        1
+      ],
+      [
+        5,
+        0,
+        0,
+        0
+      ],
+      [
+        1,
+        0,
+        0,
+        0
+      ],
+      [
+        3,
+        0,
+        0,
+        0
+      ]
+    ],
+    "improved_cm_seed42": [
+      [
+        57,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        5,
+        0,
+        0
+      ],
+      [
+        0,
+        1,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        3
+      ]
+    ]
+  },
+  "prep_time_prediction": {
+    "dataset_info": {
+      "source": "queue_calibration_fallback",
+      "observed_completed_orders": 0,
+      "has_sufficient_observed_prep_data": false,
+      "delay_probability_supported": false,
+      "total_training_rows": 240,
+      "train_rows": 192,
+      "test_rows": 48,
+      "evaluation_basis": "queue_calibration_fallback_insufficient_observed"
+    },
+    "observed_completed_orders_in_db": 0,
+    "observed_validation": {
+      "supported": false,
+      "evaluation_basis": "queue_calibration_fallback_insufficient_observed",
+      "observed_count": 0,
+      "note": "Only 0 genuine observed preparation records available (minimum 10 required for chronological test evaluation); benchmark reflects queue calibration."
+    },
+    "feature_columns": [
+      "max_item_prep",
+      "sum_item_prep",
+      "food_complexity_score",
+      "total_portions",
+      "distinct_items",
+      "distinct_categories",
+      "hist_item_avg_prep",
+      "active_orders_count",
+      "active_kitchen_portions",
+      "station_active_portions",
+      "order_priority_num",
+      "hour_float",
+      "is_peak_hour",
+      "day_of_week",
+      "is_weekend",
+      "is_college_event",
+      "advance_bookings",
+      "observed_queue_length",
+      "crowd_pressure_score",
+      "forecast_demand_load"
+    ],
+    "multi_seed_comparison": [
+      {
+        "model": "Legacy Queue Heuristic (Simulated Calibration)",
+        "is_simulated_calibration": true,
+        "mae": {
+          "mean": 3.3815,
+          "std": 0.0
+        },
+        "rmse": {
+          "mean": 3.9641,
+          "std": 0.0
+        },
+        "r2": {
+          "mean": 0.6102,
+          "std": 0.0
+        }
+      },
+      {
+        "model": "RidgeRegressor (alpha=5.0, Simulated Calibration)",
+        "is_simulated_calibration": true,
+        "mae": {
+          "mean": 0.8087,
+          "std": 0.0
+        },
+        "rmse": {
+          "mean": 1.0106,
+          "std": 0.0
+        },
+        "r2": {
+          "mean": 0.9747,
+          "std": 0.0
+        }
+      },
+      {
+        "model": "RandomForestRegressor (Simulated Calibration)",
+        "is_simulated_calibration": true,
+        "mae": {
+          "mean": 1.5058,
+          "std": 0.021
+        },
+        "rmse": {
+          "mean": 1.832,
+          "std": 0.0293
+        },
+        "r2": {
+          "mean": 0.9167,
+          "std": 0.0026
+        }
+      },
+      {
+        "model": "GradientBoostingRegressor (Simulated Calibration)",
+        "is_simulated_calibration": true,
+        "mae": {
+          "mean": 1.1032,
+          "std": 0.0024
+        },
+        "rmse": {
+          "mean": 1.327,
+          "std": 0.0036
+        },
+        "r2": {
+          "mean": 0.9563,
+          "std": 0.0002
+        }
+      },
+      {
+        "model": "HistGradientBoostingRegressor (Simulated Calibration)",
+        "is_simulated_calibration": true,
+        "mae": {
+          "mean": 1.1561,
+          "std": 0.0
+        },
+        "rmse": {
+          "mean": 1.3831,
+          "std": 0.0
+        },
+        "r2": {
+          "mean": 0.9526,
+          "std": 0.0
+        }
+      }
+    ],
+    "ablation_study": [
+      {
+        "feature_group": "A. Recipe Complexity Only (6 feats)",
+        "num_features": 6,
+        "ridge_mae": 4.744,
+        "ridge_rmse": 5.523,
+        "ridge_r2": 0.2433
+      },
+      {
+        "feature_group": "B. + Kitchen & Station Queue Concurrency (10 feats)",
+        "num_features": 10,
+        "ridge_mae": 1.134,
+        "ridge_rmse": 1.44,
+        "ridge_r2": 0.9485
+      },
+      {
+        "feature_group": "C. + Priority, Peak Timing, Bookings & Crowd/Demand Signals (20 feats)",
+        "num_features": 20,
+        "ridge_mae": 0.809,
+        "ridge_rmse": 1.011,
+        "ridge_r2": 0.9747
+      }
+    ],
+    "test_sample_rows": [
+      {
+        "index": 1,
+        "actual_mins": 26.6,
+        "predicted_mins": 26.9,
+        "error": -0.3,
+        "is_observed": 0
+      },
+      {
+        "index": 2,
+        "actual_mins": 19.7,
+        "predicted_mins": 19.0,
+        "error": 0.7,
+        "is_observed": 0
+      },
+      {
+        "index": 3,
+        "actual_mins": 20.3,
+        "predicted_mins": 19.9,
+        "error": 0.5,
+        "is_observed": 0
+      },
+      {
+        "index": 4,
+        "actual_mins": 20.1,
+        "predicted_mins": 20.3,
+        "error": -0.3,
+        "is_observed": 0
+      },
+      {
+        "index": 5,
+        "actual_mins": 35.4,
+        "predicted_mins": 34.2,
+        "error": 1.2,
+        "is_observed": 0
+      },
+      {
+        "index": 6,
+        "actual_mins": 16.3,
+        "predicted_mins": 14.6,
+        "error": 1.7,
+        "is_observed": 0
+      },
+      {
+        "index": 7,
+        "actual_mins": 20.7,
+        "predicted_mins": 19.7,
+        "error": 1.0,
+        "is_observed": 0
+      },
+      {
+        "index": 8,
+        "actual_mins": 26.2,
+        "predicted_mins": 26.3,
+        "error": -0.1,
+        "is_observed": 0
+      },
+      {
+        "index": 9,
+        "actual_mins": 23.1,
+        "predicted_mins": 21.6,
+        "error": 1.5,
+        "is_observed": 0
+      },
+      {
+        "index": 10,
+        "actual_mins": 9.4,
+        "predicted_mins": 10.7,
+        "error": -1.3,
+        "is_observed": 0
+      }
+    ]
+  },
+  "recommendation": {
+    "dataset_summary": {
+      "orderable_foods": 25,
+      "non_cancelled_orders": 71,
+      "eligible_repeat_users": 7,
+      "cold_start_first_orders": 11,
+      "live_interaction_logs": 0
+    },
+    "k_sensitivity": {
+      "3": {
+        "status": "evaluated",
+        "protocol": "causal_leave_last_order_out_zero_leakage",
+        "k": 3,
+        "evaluated_users": 7,
+        "baseline": {
+          "algorithm": "Train-Only Popularity Baseline",
+          "precision_at_3": 0.1429,
+          "recall_at_3": 0.2857,
+          "ndcg_at_3": 0.2857,
+          "coverage_at_3": 0.12,
+          "diversity_at_3": 0.9772,
+          "novelty_at_3": 0.4762
+        },
+        "improved": {
+          "algorithm": "Debiased Hybrid TF-IDF + Item/User CF + SVD + MMR",
+          "precision_at_3": 0.1905,
+          "recall_at_3": 0.3333,
+          "ndcg_at_3": 0.3528,
+          "coverage_at_3": 0.52,
+          "diversity_at_3": 0.9748,
+          "novelty_at_3": 0.2381
+        },
+        "cold_start_evaluation": {
+          "evaluated_users": 11,
+          "baseline_ndcg": 0.217,
+          "baseline_precision": 0.0909,
+          "precision_at_3": 0.1212,
+          "recall_at_3": 0.3182,
+          "ndcg_at_3": 0.1642,
+          "coverage_at_3": 0.24,
+          "diversity_at_3": 0.9767
+        },
+        "sparse_user_evaluation": {
+          "evaluated_users": 3,
+          "precision_at_3": 0.1111,
+          "recall_at_3": 0.1111,
+          "ndcg_at_3": 0.1564
+        }
+      },
+      "5": {
+        "status": "evaluated",
+        "protocol": "causal_leave_last_order_out_zero_leakage",
+        "k": 5,
+        "evaluated_users": 7,
+        "baseline": {
+          "algorithm": "Train-Only Popularity Baseline",
+          "precision_at_5": 0.0857,
+          "recall_at_5": 0.2857,
+          "ndcg_at_5": 0.2857,
+          "coverage_at_5": 0.2,
+          "diversity_at_5": 0.9701,
+          "novelty_at_5": 0.5714
+        },
+        "improved": {
+          "algorithm": "Debiased Hybrid TF-IDF + Item/User CF + SVD + MMR",
+          "precision_at_5": 0.1714,
+          "recall_at_5": 0.4524,
+          "ndcg_at_5": 0.4164,
+          "coverage_at_5": 0.6,
+          "diversity_at_5": 0.9722,
+          "novelty_at_5": 0.3429
+        },
+        "cold_start_evaluation": {
+          "evaluated_users": 11,
+          "baseline_ndcg": 0.2561,
+          "baseline_precision": 0.0727,
+          "precision_at_5": 0.1091,
+          "recall_at_5": 0.4545,
+          "ndcg_at_5": 0.2274,
+          "coverage_at_5": 0.52,
+          "diversity_at_5": 0.9616
+        },
+        "sparse_user_evaluation": {
+          "evaluated_users": 3,
+          "precision_at_5": 0.1333,
+          "recall_at_5": 0.2222,
+          "ndcg_at_5": 0.2169
+        }
+      },
+      "10": {
+        "status": "evaluated",
+        "protocol": "causal_leave_last_order_out_zero_leakage",
+        "k": 10,
+        "evaluated_users": 7,
+        "baseline": {
+          "algorithm": "Train-Only Popularity Baseline",
+          "precision_at_10": 0.0571,
+          "recall_at_10": 0.3333,
+          "ndcg_at_10": 0.3069,
+          "coverage_at_10": 0.4,
+          "diversity_at_10": 0.9707,
+          "novelty_at_10": 0.6571
+        },
+        "improved": {
+          "algorithm": "Debiased Hybrid TF-IDF + Item/User CF + SVD + MMR",
+          "precision_at_10": 0.1143,
+          "recall_at_10": 0.6429,
+          "ndcg_at_10": 0.4826,
+          "coverage_at_10": 0.8,
+          "diversity_at_10": 0.9657,
+          "novelty_at_10": 0.5571
+        },
+        "cold_start_evaluation": {
+          "evaluated_users": 11,
+          "baseline_ndcg": 0.322,
+          "baseline_precision": 0.0727,
+          "precision_at_10": 0.0909,
+          "recall_at_10": 0.6061,
+          "ndcg_at_10": 0.2876,
+          "coverage_at_10": 0.8,
+          "diversity_at_10": 0.9628
+        },
+        "sparse_user_evaluation": {
+          "evaluated_users": 3,
+          "precision_at_10": 0.1,
+          "recall_at_10": 0.3333,
+          "ndcg_at_10": 0.2663
+        }
+      }
+    },
+    "ablation_at_k5": [
+      {
+        "variant": "Popularity Baseline",
+        "precision_at_5": 0.0857,
+        "recall_at_5": 0.2857,
+        "ndcg_at_5": 0.2857,
+        "coverage_at_5": 0.2,
+        "diversity_at_5": 0.9701,
+        "novelty_at_5": 0.5714
+      },
+      {
+        "variant": "Content TF-IDF Only",
+        "precision_at_5": 0.2,
+        "recall_at_5": 0.5,
+        "ndcg_at_5": 0.4648,
+        "coverage_at_5": 0.64,
+        "diversity_at_5": 0.9445,
+        "novelty_at_5": 0.3429
+      },
+      {
+        "variant": "CF + SVD Only",
+        "precision_at_5": 0.1714,
+        "recall_at_5": 0.5476,
+        "ndcg_at_5": 0.452,
+        "coverage_at_5": 0.76,
+        "diversity_at_5": 0.9638,
+        "novelty_at_5": 0.3429
+      },
+      {
+        "variant": "Hybrid Without MMR",
+        "precision_at_5": 0.1429,
+        "recall_at_5": 0.381,
+        "ndcg_at_5": 0.3863,
+        "coverage_at_5": 0.68,
+        "diversity_at_5": 0.9637,
+        "novelty_at_5": 0.3429
+      },
+      {
+        "variant": "Full Hybrid + MMR",
+        "precision_at_5": 0.1714,
+        "recall_at_5": 0.4524,
+        "ndcg_at_5": 0.4164,
+        "coverage_at_5": 0.6,
+        "diversity_at_5": 0.9722,
+        "novelty_at_5": 0.3429
+      }
+    ]
+  },
+  "sentiment_analysis": {
+    "canonical_benchmark": {
+      "version": "3.1.0",
+      "algorithm": "Sentiment: TF-IDF + Lexicon + LogisticRegression | Aspect: TF-IDF + Lexicon + LogisticRegression",
+      "dataset_info": {
+        "source": "labelled_benchmark_dataset",
+        "benchmark_file": "ai/datasets/sentiment_eval_benchmark.json",
+        "total_labelled_samples": 138,
+        "train_samples": 110,
+        "untouched_test_samples": 28,
+        "class_distribution": {
+          "POSITIVE": 54,
+          "NEUTRAL": 33,
+          "NEGATIVE": 51
+        },
+        "aspect_distribution": {
+          "Taste": 24,
+          "Price": 20,
+          "Waiting Time": 20,
+          "Quality": 19,
+          "Cleanliness": 19,
+          "Service": 18,
+          "Quantity": 18
+        },
+        "validation_protocol": "80/20 Stratified Untouched Holdout + 5-Fold Stratified CV + Independent Manual Test",
+        "transformer_justification": "Transformers skipped: transformers/torch not installed and N=138 (<500 sample threshold); balanced Word+Char TF-IDF+Lexicon LogisticRegression/LinearSVC prevents overfitting & runs <2ms/review."
+      },
+      "metrics": {
+        "algorithm": "Sentiment: TF-IDF + Lexicon + LogisticRegression | Aspect: TF-IDF + Lexicon + LogisticRegression",
+        "accuracy": 0.9643,
+        "precision": 0.9675,
+        "recall": 0.9643,
+        "f1_score": 0.9643,
+        "macro_precision": 0.9697,
+        "macro_recall": 0.9697,
+        "macro_f1": 0.9683,
+        "confusion_matrix": [
+          [
+            10,
+            0,
+            1
+          ],
+          [
+            0,
+            7,
+            0
+          ],
+          [
+            0,
+            0,
+            10
+          ]
+        ],
+        "labels": [
+          "POSITIVE",
+          "NEUTRAL",
+          "NEGATIVE"
+        ],
+        "sentiment_per_class": {
+          "POSITIVE": {
+            "precision": 1.0,
+            "recall": 0.9091,
+            "f1": 0.9524,
+            "support": 11
+          },
+          "NEUTRAL": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 7
+          },
+          "NEGATIVE": {
+            "precision": 0.9091,
+            "recall": 1.0,
+            "f1": 0.9524,
+            "support": 10
+          }
+        },
+        "cv_5fold_macro_f1": 0.8635,
+        "cv_5fold_weighted_f1": 0.8625,
+        "aspect_accuracy": 0.8929,
+        "aspect_f1": 0.8929,
+        "aspect_macro_f1": 0.8759,
+        "aspect_confusion_matrix": [
+          [
+            3,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            2,
+            0,
+            0,
+            0,
+            0,
+            1
+          ],
+          [
+            0,
+            0,
+            4,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            1,
+            0,
+            3,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            6,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            4,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            3
+          ]
+        ],
+        "aspect_per_class": {
+          "Taste": {
+            "precision": 1.0,
+            "recall": 0.75,
+            "f1": 0.8571,
+            "support": 4,
+            "sentiment_accuracy": 1.0,
+            "sentiment_weighted_f1": 1.0,
+            "sentiment_macro_f1": 1.0
+          },
+          "Price": {
+            "precision": 0.6667,
+            "recall": 0.6667,
+            "f1": 0.6667,
+            "support": 3,
+            "sentiment_accuracy": 1.0,
+            "sentiment_weighted_f1": 1.0,
+            "sentiment_macro_f1": 1.0
+          },
+          "Waiting Time": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 4,
+            "sentiment_accuracy": 1.0,
+            "sentiment_weighted_f1": 1.0,
+            "sentiment_macro_f1": 1.0
+          },
+          "Quality": {
+            "precision": 0.75,
+            "recall": 0.75,
+            "f1": 0.75,
+            "support": 4,
+            "sentiment_accuracy": 1.0,
+            "sentiment_weighted_f1": 1.0,
+            "sentiment_macro_f1": 1.0
+          },
+          "Cleanliness": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 6,
+            "sentiment_accuracy": 0.8333,
+            "sentiment_weighted_f1": 0.8333,
+            "sentiment_macro_f1": 0.8667
+          },
+          "Service": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 4,
+            "sentiment_accuracy": 1.0,
+            "sentiment_weighted_f1": 1.0,
+            "sentiment_macro_f1": 1.0
+          },
+          "Quantity": {
+            "precision": 0.75,
+            "recall": 1.0,
+            "f1": 0.8571,
+            "support": 3,
+            "sentiment_accuracy": 1.0,
+            "sentiment_weighted_f1": 1.0,
+            "sentiment_macro_f1": 1.0
+          }
+        }
+      },
+      "baseline_metrics": {
+        "algorithm": "Legacy Keyword & Word-Set Matching Baseline",
+        "sentiment_accuracy": 0.8214,
+        "sentiment_precision": 0.8482,
+        "sentiment_recall": 0.8214,
+        "sentiment_f1": 0.823,
+        "sentiment_macro_f1": 0.8201,
+        "aspect_accuracy": 0.8929,
+        "aspect_f1": 0.8866,
+        "aspect_macro_f1": 0.8866
+      },
+      "model_comparison": [
+        {
+          "model": "Baseline Keyword Matching",
+          "sentiment_accuracy": 0.8214,
+          "sentiment_macro_f1": 0.8201,
+          "sentiment_f1": 0.823,
+          "aspect_macro_f1": 0.8866,
+          "aspect_f1": 0.8866
+        },
+        {
+          "model": "Word+Char TF-IDF + Lexicon + LogReg (Balanced)",
+          "sentiment_accuracy": 0.9643,
+          "sentiment_macro_f1": 0.9683,
+          "sentiment_f1": 0.9643,
+          "aspect_macro_f1": 0.8759,
+          "aspect_f1": 0.8929
+        },
+        {
+          "model": "Word+Char TF-IDF + Lexicon + Calibrated LinearSVC (Balanced)",
+          "sentiment_accuracy": 0.9286,
+          "sentiment_macro_f1": 0.9282,
+          "sentiment_f1": 0.928,
+          "aspect_macro_f1": 0.8759,
+          "aspect_f1": 0.8929
+        }
+      ],
+      "independent_evaluation": {
+        "supported": true,
+        "source_file": "ai/datasets/sentiment_independent_eval.json",
+        "sample_count": 42,
+        "baseline_sentiment_f1": 0.8311,
+        "baseline_sentiment_macro_f1": 0.8311,
+        "baseline_aspect_f1": 0.9536,
+        "sentiment": {
+          "accuracy": 0.9286,
+          "precision": 0.9412,
+          "recall": 0.9286,
+          "f1_score": 0.9277,
+          "macro_precision": 0.9412,
+          "macro_recall": 0.9286,
+          "macro_f1": 0.9277,
+          "confusion_matrix": [
+            [
+              14,
+              0,
+              0
+            ],
+            [
+              3,
+              11,
+              0
+            ],
+            [
+              0,
+              0,
+              14
+            ]
+          ],
+          "labels": [
+            "POSITIVE",
+            "NEUTRAL",
+            "NEGATIVE"
+          ],
+          "per_class": {
+            "POSITIVE": {
+              "precision": 0.8235,
+              "recall": 1.0,
+              "f1": 0.9032,
+              "support": 14
+            },
+            "NEUTRAL": {
+              "precision": 1.0,
+              "recall": 0.7857,
+              "f1": 0.88,
+              "support": 14
+            },
+            "NEGATIVE": {
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 14
+            }
+          }
+        },
+        "aspect": {
+          "accuracy": 0.9762,
+          "precision": 0.9796,
+          "recall": 0.9762,
+          "f1_score": 0.976,
+          "macro_precision": 0.9796,
+          "macro_recall": 0.9762,
+          "macro_f1": 0.976,
+          "confusion_matrix": [
+            [
+              6,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              6,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              6,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              6,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              6,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0,
+              0,
+              6,
+              0
+            ],
+            [
+              0,
+              1,
+              0,
+              0,
+              0,
+              0,
+              5
+            ]
+          ],
+          "labels": [
+            "Taste",
+            "Price",
+            "Waiting Time",
+            "Quality",
+            "Cleanliness",
+            "Service",
+            "Quantity"
+          ],
+          "per_class": {
+            "Taste": {
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 6
+            },
+            "Price": {
+              "precision": 0.8571,
+              "recall": 1.0,
+              "f1": 0.9231,
+              "support": 6
+            },
+            "Waiting Time": {
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 6
+            },
+            "Quality": {
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 6
+            },
+            "Cleanliness": {
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 6
+            },
+            "Service": {
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "support": 6
+            },
+            "Quantity": {
+              "precision": 1.0,
+              "recall": 0.8333,
+              "f1": 0.9091,
+              "support": 6
+            }
+          }
+        },
+        "per_aspect_evaluation": {
+          "Taste": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 6,
+            "sentiment_accuracy": 1.0,
+            "sentiment_weighted_f1": 1.0,
+            "sentiment_macro_f1": 1.0
+          },
+          "Price": {
+            "precision": 0.8571,
+            "recall": 1.0,
+            "f1": 0.9231,
+            "support": 6,
+            "sentiment_accuracy": 1.0,
+            "sentiment_weighted_f1": 1.0,
+            "sentiment_macro_f1": 1.0
+          },
+          "Waiting Time": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 6,
+            "sentiment_accuracy": 1.0,
+            "sentiment_weighted_f1": 1.0,
+            "sentiment_macro_f1": 1.0
+          },
+          "Quality": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 6,
+            "sentiment_accuracy": 1.0,
+            "sentiment_weighted_f1": 1.0,
+            "sentiment_macro_f1": 1.0
+          },
+          "Cleanliness": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 6,
+            "sentiment_accuracy": 0.8333,
+            "sentiment_weighted_f1": 0.8222,
+            "sentiment_macro_f1": 0.8222
+          },
+          "Service": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 6,
+            "sentiment_accuracy": 0.6667,
+            "sentiment_weighted_f1": 0.5556,
+            "sentiment_macro_f1": 0.5556
+          },
+          "Quantity": {
+            "precision": 1.0,
+            "recall": 0.8333,
+            "f1": 0.9091,
+            "support": 6,
+            "sentiment_accuracy": 1.0,
+            "sentiment_weighted_f1": 1.0,
+            "sentiment_macro_f1": 1.0
+          }
+        },
+        "misclassified_count": 4,
+        "sample_errors": [
+          {
+            "text": "Tray area looked cluttered during lunch rush though floor was clean",
+            "true_aspect": "Cleanliness",
+            "pred_aspect": "Cleanliness",
+            "true_sentiment": "NEUTRAL",
+            "pred_sentiment": "POSITIVE"
+          },
+          {
+            "text": "Counter service was polite enough and handed token normally",
+            "true_aspect": "Service",
+            "pred_aspect": "Service",
+            "true_sentiment": "NEUTRAL",
+            "pred_sentiment": "POSITIVE"
+          },
+          {
+            "text": "Billing crew kept quiet and processed the receipt as expected",
+            "true_aspect": "Service",
+            "pred_aspect": "Service",
+            "true_sentiment": "NEUTRAL",
+            "pred_sentiment": "POSITIVE"
+          },
+          {
+            "text": "Standard two piece serving matching the menu description",
+            "true_aspect": "Quantity",
+            "pred_aspect": "Price",
+            "true_sentiment": "NEUTRAL",
+            "pred_sentiment": "NEUTRAL"
+          }
+        ]
+      },
+      "real_db_feedback_audit": {
+        "total_db_reviews": 8,
+        "usable_english_reviews": 7,
+        "low_signal_or_gibberish": 1,
+        "note": "Real student DB reviews do not have external manual gold labels; rating consistency tracked separately."
+      },
+      "error_analysis": {
+        "total_test_errors": 4,
+        "sample_errors": [
+          {
+            "text": "Biryani spice was flavorful however rice quality felt slightly overcooked",
+            "true_sentiment": "NEUTRAL",
+            "pred_sentiment": "NEUTRAL",
+            "true_aspect": "Taste",
+            "pred_aspect": "Quality"
+          },
+          {
+            "text": "Plates were washed cleanly and sanitized properly",
+            "true_sentiment": "POSITIVE",
+            "pred_sentiment": "NEGATIVE",
+            "true_aspect": "Cleanliness",
+            "pred_aspect": "Cleanliness"
+          },
+          {
+            "text": "Costly sandwich without enough cheese filling not worth 70 rupees",
+            "true_sentiment": "NEGATIVE",
+            "pred_sentiment": "NEGATIVE",
+            "true_aspect": "Price",
+            "pred_aspect": "Quantity"
+          },
+          {
+            "text": "Undercooked rice in the veg biryani ruined the meal",
+            "true_sentiment": "NEGATIVE",
+            "pred_sentiment": "NEGATIVE",
+            "true_aspect": "Quality",
+            "pred_aspect": "Price"
+          }
+        ]
+      }
+    },
+    "multi_seed_holdout": {
+      "Legacy Keyword Baseline": {
+        "sent_acc": {
+          "mean": 0.7214,
+          "std": 0.0614
+        },
+        "sent_wf1": {
+          "mean": 0.7248,
+          "std": 0.0584
+        },
+        "sent_mf1": {
+          "mean": 0.7179,
+          "std": 0.0585
+        },
+        "asp_acc": {
+          "mean": 0.9071,
+          "std": 0.0663
+        },
+        "asp_mf1": {
+          "mean": 0.9022,
+          "std": 0.075
+        }
+      },
+      "Word+Char TF-IDF + Lex + LogReg": {
+        "sent_acc": {
+          "mean": 0.9,
+          "std": 0.0474
+        },
+        "sent_wf1": {
+          "mean": 0.9005,
+          "std": 0.0469
+        },
+        "sent_mf1": {
+          "mean": 0.9013,
+          "std": 0.0489
+        },
+        "asp_acc": {
+          "mean": 0.8643,
+          "std": 0.0268
+        },
+        "asp_mf1": {
+          "mean": 0.8641,
+          "std": 0.03
+        }
+      },
+      "Word+Char TF-IDF + Lex + Calibrated LinearSVC": {
+        "sent_acc": {
+          "mean": 0.8857,
+          "std": 0.0417
+        },
+        "sent_wf1": {
+          "mean": 0.8864,
+          "std": 0.0408
+        },
+        "sent_mf1": {
+          "mean": 0.8872,
+          "std": 0.041
+        },
+        "asp_acc": {
+          "mean": 0.8714,
+          "std": 0.0286
+        },
+        "asp_mf1": {
+          "mean": 0.8718,
+          "std": 0.033
+        }
+      }
+    },
+    "ablation_study": [
+      {
+        "component": "1. Raw Text + Word TF-IDF Only",
+        "cv5_sent_macro_f1": 0.6309,
+        "ind42_sent_acc": 0.7143,
+        "ind42_sent_macro_f1": 0.7005,
+        "ind42_sent_weighted_f1": 0.7005,
+        "ind42_asp_acc": 0.9286,
+        "ind42_asp_macro_f1": 0.9282
+      },
+      {
+        "component": "2. + Typo & Negation/Idiom Norm",
+        "cv5_sent_macro_f1": 0.7299,
+        "ind42_sent_acc": 0.7381,
+        "ind42_sent_macro_f1": 0.7293,
+        "ind42_sent_weighted_f1": 0.7293,
+        "ind42_asp_acc": 0.9048,
+        "ind42_asp_macro_f1": 0.9058
+      },
+      {
+        "component": "3. + Char-wb (3-5) N-grams",
+        "cv5_sent_macro_f1": 0.6905,
+        "ind42_sent_acc": 0.7381,
+        "ind42_sent_macro_f1": 0.7293,
+        "ind42_sent_weighted_f1": 0.7293,
+        "ind42_asp_acc": 0.9286,
+        "ind42_asp_macro_f1": 0.9298
+      },
+      {
+        "component": "4. Full Word+Char+Lexicon (Final)",
+        "cv5_sent_macro_f1": 0.8749,
+        "ind42_sent_acc": 0.9286,
+        "ind42_sent_macro_f1": 0.9277,
+        "ind42_sent_weighted_f1": 0.9277,
+        "ind42_asp_acc": 0.9762,
+        "ind42_asp_macro_f1": 0.976
+      }
+    ],
+    "seeds": [
+      7,
+      21,
+      42,
+      77,
+      99
+    ]
+  },
+  "figures": [
+    "reports/figures/demand_evaluation_and_ablation.png",
+    "reports/figures/crowd_comparison_and_cm.png",
+    "reports/figures/recsys_ablation_and_coldstart.png",
+    "reports/figures/sentiment_aspect_f1_and_cm.png",
+    "reports/figures/prep_calibration_and_rescue_funnel.png"
+  ]
+}
