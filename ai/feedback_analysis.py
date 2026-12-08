@@ -3,8 +3,12 @@ import re
 import json
 import time
 import difflib
+import logging
 import datetime
+import threading
 from typing import Dict, List, Any, Tuple, Optional
+
+logger = logging.getLogger(__name__)
 import numpy as np
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -18,6 +22,7 @@ from sklearn.metrics import accuracy_score, precision_recall_fscore_support, con
 from config import Config
 from database.db import query_db
 from ai.model_registry import model_registry
+from ai.mlops_monitor import inference_cache
 
 
 class LexiconSignalTransformer(BaseEstimator, TransformerMixin):
@@ -168,6 +173,8 @@ class FeedbackAnalysisEngine:
     ]
 
     def __init__(self):
+        self._model_lock = threading.RLock()
+        self._loaded = False
         self.sentiment_clf = None
         self.aspect_clf = None
         self.metadata: Dict[str, Any] = {}
@@ -177,7 +184,13 @@ class FeedbackAnalysisEngine:
             | self.NEGATIVE_WORDS
             | LexiconSignalTransformer.NEUTRAL_CUES
         )
-        self._load_or_train_model()
+
+    def _ensure_loaded(self) -> None:
+        if self._loaded and self.sentiment_clf is not None and self.aspect_clf is not None:
+            return
+        with self._model_lock:
+            if not self._loaded or self.sentiment_clf is None or self.aspect_clf is None:
+                self._load_or_train_model()
 
     def _load_dataset_file(self, path: str) -> List[Dict[str, str]]:
         if not os.path.exists(path):
@@ -298,14 +311,21 @@ class FeedbackAnalysisEngine:
         ])
 
     def _load_or_train_model(self):
-        bundle = model_registry.load_artifact(self.ARTIFACT_NAME)
-        if isinstance(bundle, dict) and bundle.get("version") == self.MODEL_VERSION:
-            self.sentiment_clf = bundle.get("sentiment_clf")
-            self.aspect_clf = bundle.get("aspect_clf")
-            self.metadata = bundle.get("metadata", {})
-            if self.sentiment_clf is not None and self.aspect_clf is not None:
-                return
-        self.train_and_evaluate()
+        with self._model_lock:
+            bundle = model_registry.load_artifact(self.ARTIFACT_NAME)
+            if isinstance(bundle, dict) and bundle.get("version") == self.MODEL_VERSION:
+                self.sentiment_clf = bundle.get("sentiment_clf")
+                self.aspect_clf = bundle.get("aspect_clf")
+                self.metadata = bundle.get("metadata", {})
+                if self.sentiment_clf is not None and self.aspect_clf is not None:
+                    self._loaded = True
+                    return
+            try:
+                self.train_and_evaluate()
+                self._loaded = True
+            except Exception as exc:
+                logger.warning("Feedback ABSA model load/train fallback activated: %s", exc)
+                self._loaded = True
 
     @staticmethod
     def _score_clf_predictions(y_true: np.ndarray, preds: np.ndarray, labels_list: List[str]) -> Dict[str, Any]:
@@ -701,6 +721,7 @@ class FeedbackAnalysisEngine:
                 matched_aspects.append(asp)
                 aspect_scores[asp] = float(hits)
 
+        self._ensure_loaded()
         if self.aspect_clf is not None:
             ml_aspect = str(self.aspect_clf.predict([proc])[0])
             if hasattr(self.aspect_clf, "predict_proba"):
@@ -790,6 +811,14 @@ class FeedbackAnalysisEngine:
         return [primary_asp], {primary_asp: fallback_sent}
 
     def get_feedback_analytics(self) -> Dict[str, Any]:
+        self._ensure_loaded()
+        stat = query_db("SELECT COUNT(*) as cnt, COALESCE(MAX(id), 0) as max_id FROM feedback", one=True) or {}
+        db_tag = Config.SQLITE_PATH if Config.DB_TYPE == "sqlite" else f"{Config.PG_HOST}:{Config.PG_DATABASE}"
+        fb_cache_key = f"feedback:{db_tag}:{stat.get('cnt', 0)}:{stat.get('max_id', 0)}"
+        cached_fb = inference_cache.get(fb_cache_key)
+        if cached_fb is not None:
+            return cached_fb
+
         feedbacks = query_db("""
             SELECT f.*, u.name as student_name
             FROM feedback f
@@ -959,7 +988,7 @@ class FeedbackAnalysisEngine:
         if not admin_recs:
             admin_recs.append("Sentiment across all active feedback aspects is currently healthy; continue routine quality audits.")
 
-        return {
+        result = {
             "total_feedback": total,
             "avg_rating": avg_rating,
             "positive_pct": round((pos_count / total) * 100.0, 1),
@@ -983,8 +1012,10 @@ class FeedbackAnalysisEngine:
             "recent_reviews": feedbacks[:10],
             "model_metadata": self.get_model_info(),
         }
+        return inference_cache.set(fb_cache_key, result, ttl=90)
 
     def get_model_info(self) -> Dict[str, Any]:
+        self._ensure_loaded()
         if not self.metadata:
             reg = model_registry.get_model_metadata("sentiment_analysis")
             if reg:

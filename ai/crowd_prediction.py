@@ -1,10 +1,14 @@
 import os
 import time
 import math
+import logging
 import datetime
+import threading
 from typing import Dict, List, Any, Tuple, Optional
 import numpy as np
 import pandas as pd
+
+logger = logging.getLogger(__name__)
 from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier, HistGradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
@@ -72,25 +76,35 @@ class CrowdPredictionEngine:
     ]
 
     def __init__(self):
+        self._model_lock = threading.RLock()
+        self._loaded = False
         self.model = None
         self.metadata: Dict[str, Any] = {}
         self.slot_baseline_stats: Dict[int, Dict[str, float]] = {}
         self.model_path = os.path.join(Config.AI_MODELS_DIR, self.ARTIFACT_NAME)
-        self._load_or_train_model()
+
+    def _ensure_loaded(self) -> None:
+        if self._loaded and self.model is not None:
+            return
+        with self._model_lock:
+            if not self._loaded or self.model is None:
+                self._load_or_train_model()
 
     def _load_or_train_model(self):
-        bundle = model_registry.load_artifact(self.ARTIFACT_NAME)
-        if isinstance(bundle, dict) and bundle.get("version") == self.MODEL_VERSION and bundle.get("model") is not None:
-            self.model = bundle["model"]
-            self.metadata = bundle.get("metadata", {})
-            self.slot_baseline_stats = bundle.get("slot_baseline_stats", {})
-            return
-        try:
-            from flask import has_app_context
-            if has_app_context():
+        with self._model_lock:
+            bundle = model_registry.load_artifact(self.ARTIFACT_NAME)
+            if isinstance(bundle, dict) and bundle.get("version") == self.MODEL_VERSION and bundle.get("model") is not None:
+                self.model = bundle["model"]
+                self.metadata = bundle.get("metadata", {})
+                self.slot_baseline_stats = bundle.get("slot_baseline_stats", {})
+                self._loaded = True
+                return
+            try:
                 self.train_model()
-        except Exception:
-            pass
+                self._loaded = True
+            except Exception as exc:
+                logger.warning("Crowd model load/train fallback activated: %s", exc)
+                self._loaded = True
 
     @staticmethod
     def _hour_to_slot_index(dt_val: Any) -> int:
@@ -597,15 +611,15 @@ class CrowdPredictionEngine:
         return "Off-peak window: perform prep mise-en-place & restock chillers."
 
     def predict_hourly_crowd(self, target_date: datetime.date = None) -> List[Dict[str, Any]]:
-        if self.model is None:
-            self.train_model()
+        self._ensure_loaded()
 
         if target_date is None:
             target_date = datetime.date.today()
 
         dt_str = target_date.strftime("%Y-%m-%d")
         is_today = (target_date == datetime.date.today())
-        cache_key = f"crowd:{dt_str}" if not is_today else f"crowd:today:{datetime.datetime.now().strftime('%H%M')[:3]}"
+        db_tag = Config.SQLITE_PATH if Config.DB_TYPE == "sqlite" else f"{Config.PG_HOST}:{Config.PG_DATABASE}"
+        cache_key = f"crowd:{db_tag}:{dt_str}" if not is_today else f"crowd:{db_tag}:today:{datetime.datetime.now().strftime('%H%M')[:3]}"
         cached = inference_cache.get(cache_key)
         if cached is not None:
             return cached
@@ -656,6 +670,8 @@ class CrowdPredictionEngine:
         now = datetime.datetime.now()
         current_hour_float = now.hour + (0.5 if now.minute >= 30 else 0.0)
         results: List[Dict[str, Any]] = []
+        slot_rows: List[Dict[str, Any]] = []
+        feature_vecs: List[List[float]] = []
 
         for idx, slot in enumerate(self.TIME_SLOTS):
             hour_float = 8.0 + idx * 0.5
@@ -673,7 +689,7 @@ class CrowdPredictionEngine:
             kitchen_wk = round(max(hist_avg * 1.5, slot_orders * 1.5), 1)
             obs_q_len = obs_queue_map.get(slot, round(slot_orders * 0.9, 1))
 
-            vec = np.array([[
+            feature_vecs.append([
                 hour_float,
                 math.sin(2.0 * math.pi * idx / len(self.TIME_SLOTS)),
                 math.cos(2.0 * math.pi * idx / len(self.TIME_SLOTS)),
@@ -690,10 +706,44 @@ class CrowdPredictionEngine:
                 hist_occ,
                 kitchen_wk,
                 obs_q_len,
-            ]])
+            ])
+            slot_rows.append({
+                "idx": idx,
+                "slot": slot,
+                "hour_float": hour_float,
+                "is_lunch": is_lunch,
+                "active_guests": active_guests,
+                "hist_avg": hist_avg,
+                "hist_std": hist_std,
+                "slot_orders": slot_orders,
+                "occ_pct_raw": occ_pct_raw,
+                "kitchen_wk": kitchen_wk,
+                "obs_q_len": obs_q_len,
+            })
 
-            if self.model is not None and hasattr(self.model, "predict_proba"):
-                raw_p = self.model.predict_proba(vec)[0]
+        batch_probs = None
+        if self.model is not None and hasattr(self.model, "predict_proba") and feature_vecs:
+            try:
+                batch_probs = self.model.predict_proba(np.asarray(feature_vecs, dtype=float))
+            except Exception as exc:
+                logger.warning("Batch crowd prediction failed; using heuristic fallback: %s", exc)
+                batch_probs = None
+
+        for row_i, meta_s in enumerate(slot_rows):
+            idx = meta_s["idx"]
+            slot = meta_s["slot"]
+            hour_float = meta_s["hour_float"]
+            is_lunch = meta_s["is_lunch"]
+            active_guests = meta_s["active_guests"]
+            hist_avg = meta_s["hist_avg"]
+            hist_std = meta_s["hist_std"]
+            slot_orders = meta_s["slot_orders"]
+            occ_pct_raw = meta_s["occ_pct_raw"]
+            kitchen_wk = meta_s["kitchen_wk"]
+            obs_q_len = meta_s["obs_q_len"]
+
+            if batch_probs is not None:
+                raw_p = batch_probs[row_i]
                 probs = np.zeros(len(self.CLASSES), dtype=float)
                 for col_i, cls_id in enumerate(self.model.classes_):
                     probs[int(cls_id)] = raw_p[col_i]
@@ -855,6 +905,7 @@ class CrowdPredictionEngine:
         }
 
     def get_model_info(self) -> Dict[str, Any]:
+        self._ensure_loaded()
         if not self.metadata:
             reg = model_registry.get_model_metadata("crowd_prediction")
             if reg:

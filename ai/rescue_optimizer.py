@@ -51,7 +51,7 @@ class RescueOptimizationEngine:
             FROM food_rescue_offers ro
             LEFT JOIN food_items f ON ro.food_id = f.id
             WHERE ro.offer_status IN ('CLAIMED', 'EXPIRED')
-            ORDER BY ro.created_at ASC
+            ORDER BY ro.created_at ASC, ro.id ASC
         """) or []
 
         by_food: Dict[int, Dict[str, float]] = {}

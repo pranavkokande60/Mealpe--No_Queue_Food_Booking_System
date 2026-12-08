@@ -208,52 +208,76 @@ pip install -r requirements.txt
 
 #### Option A: PostgreSQL / pgAdmin (Active Mode)
 1. Open pgAdmin 4 and ensure PostgreSQL service is running on port 5432.
-2. Run the automatic connection setup:
+2. Copy `.env.example` to `.env`, set `SECRET_KEY` (at least 32 cryptographically random bytes) and PostgreSQL credentials, or run:
    ```bash
    python setup_postgres.py
    ```
-3. Enter your pgAdmin password (e.g. `admin123`) to auto-create and seed the `smart_canteen` database!
+3. Enter your database password interactively when prompted to configure `.env`.
 
 #### Option B: Zero-Config Local Execution (SQLite Auto-Fallback)
-Simply run `python app.py`! If PostgreSQL/MySQL are not configured, the system automatically initializes local SQLite with full seed data.
+Simply configure `SECRET_KEY` in `.env` (optional in `APP_ENV=development`) and run `python app.py`. If PostgreSQL/MySQL are not configured, the system initializes local SQLite automatically.
 
 #### Option C: Production MySQL
 Create database `smart_canteen` in MySQL and configure `.env`:
 ```env
+APP_ENV=production
+SECRET_KEY=<generate-via-python-secrets-token-urlsafe-48>
 DB_TYPE=mysql
 MYSQL_HOST=localhost
 MYSQL_PORT=3306
-MYSQL_USER=root
-MYSQL_PASSWORD=your_password
+MYSQL_USER=mealpe_app
+MYSQL_PASSWORD=<strong-db-password>
 MYSQL_DATABASE=smart_canteen
 ```
 
 ---
 
-### Step 5: Start the Application
-```bash
-python app.py
-```
-Open your web browser and navigate to: **`http://127.0.0.1:5000`**
+### Step 5: Credential Setup, Start & Production Deployment
+
+1. **Provision or Rotate User Passwords** *(no default passwords ship enabled)*:
+   ```bash
+   python scripts/manage_credentials.py audit
+   python scripts/manage_credentials.py set-password --email admin@smartcanteen.com
+   python scripts/manage_credentials.py set-password --email staff@smartcanteen.com
+   python scripts/manage_credentials.py set-password --email student@smartcanteen.com
+   ```
+2. **Start Development Server**:
+   ```bash
+   python app.py
+   ```
+   Open **`http://127.0.0.1:5000`**.
+3. **Production WSGI Launch (Gunicorn + `ProxyFix`)**:
+   ```bash
+   gunicorn -c gunicorn.conf.py app:app
+   ```
+   - `APP_ENV=production` requires a strong non-default `SECRET_KEY`, enforces `DEBUG=False`, enables secure cookies (`HttpOnly`, `SameSite=Lax`, `Secure`), CSRF protection on all state-changing routes, auth brute-force lockouts, and sliding-window API/form rate limits.
+   - Health & readiness endpoints: `GET /health` and `GET /healthz` (plus authenticated admin diagnostics `GET /api/admin/system-health`).
+   - Live client updates (Food Rescue banners, Kitchen Display System, Order Tracker, Notifications) use authenticated **REST JSON polling**; WebSocket / `Socket.IO` push transport is not bundled in this server runtime.
 
 ---
 
-## 🔑 Demo Login Credentials
+## 🛠️ Database Backup, Verification & Recovery
 
-| Role | Email / Identifier | Password | Access Highlights |
-| :--- | :--- | :--- | :--- |
-| **🎓 Student** | `student@smartcanteen.com` *(or `STU2026001`)* | `Student@123` | Menu, AI picks, Cart, Orders, 2D Seats, 80% Wallet Refunds, 10% Rescue Deals |
-| **🍳 Kitchen Staff** | `staff@smartcanteen.com` | `Staff@123` | Live Kitchen Display System (KDS), Safety Verification, Proactive Surplus, AI Prep Guide |
-| **👑 Admin** | `admin@smartcanteen.com` | `Admin@123` | AI Control Center, Food Rescue Analytics, Menu CRUD, Inventory BOM, Reports |
+```bash
+# Atomic SQLite online backup or PostgreSQL pg_dump + SHA-256 verification
+python scripts/backup_db.py backup
+
+# Verify existing backups against SHA-256 checksums
+python scripts/backup_db.py verify
+
+# Inspect registered user exposure status cleanly (zero secrets printed)
+python scripts/manage_credentials.py audit
+```
 
 ---
 
 ## 🧪 Verification & Automated Testing
 
-The complete system includes both end-to-end integration tests (`test_app.py`) and an isolated advanced AI, security, and transaction suite (`tests/test_advanced_ai.py`):
+The complete system includes end-to-end integration tests (`test_app.py`), advanced AI & operational workflow tests (`tests/test_advanced_ai.py`), and security/reliability/concurrency regression tests (`tests/test_security_reliability.py`):
 ```bash
 python -m unittest test_app.py -v
 python -m unittest tests/test_advanced_ai.py -v
+python -m unittest tests/test_security_reliability.py -v
 python ai/train_and_evaluate.py
 ```
 
@@ -272,9 +296,10 @@ python ai/train_and_evaluate.py
        metrics = demand_predictor.train_model()
    ```
 
-### Verified Test Coverage & Latest Benchmark (`reports/model_evaluation_report.md`):
+### Verified Test Coverage & Reports (`reports/security_production_readiness_report.md`):
 - **Core System Suite (`test_app.py` — 15/15 Passing, isolated SQLite temp copy):** Auth, RBAC, DB seeding, recommendations, demand/crowd/waste/NLP/chatbot, prep time, 2D seats, 80%/20% cancellation refunds, staff-verified Food Rescue purchase, PDF receipts, and APIs.
 - **MealPe 2.0 Advanced Suite (`tests/test_advanced_ai.py` — 13/13 Passing, isolated temp DB):** Strict real-history data quality & chronological Train/Val/Test demand splits (`WAPE`, `per_item_evaluation`, `feature_evaluation`, `demand_tier`, Admin Dashboard/AI Control rendering), calibrated crowd + `crowd_observations` + Brier score, MMR diversity + Catalog Coverage + interaction tracking, ABSA sarcasm/contrast/idiom/multi-aspect persistence, Rescue strategy experiments + proactive surplus + 25/25 BOM coverage + safety stock, ETA uncertainty + delay alerts + MLOps rollback + Decision Support approvals, CSRF (pre-session & authenticated) + wallet top-up validation, atomic/idempotent BOM order deductions + pre-prep cancellation restores + concurrency safety + `EXPIRED`/`UNUSED`/`WASTED` waste analytics, KDS station workloads + chronological prep-time regression + delay alerts + priority routing, zero-stock/dietary/budget recommendation filtering + cold-start evaluation + student/admin RecSys views, ABSA typo/elongation resilience + per-aspect clause attribution + Macro-F1/Confusion Matrix + 42-review independent evaluation + Admin trends/problems analytics, Food Rescue surplus sales integration + `<50` rule-vs-ML boundary + urgency ranking + multi-threaded concurrent claim safety + funnel KPIs, and Unified 8-module / 4-workflow Decision Support end-to-end APIs + simulated module failure degradation.
+- **Security, Reliability & Concurrency Suite (`tests/test_security_reliability.py` — 11/11 Passing, isolated temp DB):** SHA-256 pre-hashed bcrypt (`>72` byte safety, legacy rehash, locked placeholder rejection, strength & exposed password filter), CSRF validation across `POST`/`PUT`/`PATCH`/`DELETE`, open redirect checks, RBAC/IDOR + deleted-session fail-closed checks, auth lockout + sliding rate limits with `Retry-After`, ReportLab XML escaping + CSV formula neutralization + magic-byte upload confinement, sensitive-data log redaction + production `SECRET_KEY` entropy fail-fast + zero leaked SQLite accounts, multi-threaded scarce-stock order locking + idempotency deduplication, multi-threaded seat & Food Rescue claim concurrency, SQLite online backup/SHA-256 verification/restore, `/health` (`200` / `503`) + malformed JSON `400` + corrupted `.pkl` automatic snapshot recovery, and concurrent REST polling / `/socket.io/` `404` checks.
 - **Reproducible Empirical Validation (`reports/model_evaluation_report.md`):**
   - **Demand Forecasting (`HistGradientBoostingRegressor`, Chronological Train/Val/Test 6/2/2d + 5-fold Walk-Forward, `real_db_strict`, 10 real operating days / 250 food-day rows):**
     - *Held-Out Test (`2d`, 50 rows):* `MAE = 0.5023`, `WAPE = 114.16%`, `RMSE = 1.6553`, `R² = 0.2876` vs Baseline 5-feature RF (`MAE = 0.5300`, `WAPE = 120.45%`, `RMSE = 1.4936`, `R² = 0.4200`).

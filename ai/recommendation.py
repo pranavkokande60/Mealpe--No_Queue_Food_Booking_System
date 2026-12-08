@@ -1,12 +1,15 @@
 import math
 import datetime
+import threading
 from typing import List, Dict, Any, Optional, Tuple
 import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 from sklearn.decomposition import TruncatedSVD
 
+from config import Config
 from database.db import query_db, execute_db
+from ai.mlops_monitor import inference_cache
 
 
 class RecommendationEngine:
@@ -30,9 +33,13 @@ class RecommendationEngine:
     }
 
     def __init__(self):
+        self._tfidf_lock = threading.RLock()
         self._vectorizer: Optional[TfidfVectorizer] = None
         self._tfidf_matrix = None
         self._food_ids_index: List[int] = []
+        self._catalog_sig: Optional[Tuple[Any, ...]] = None
+        self._cached_id_to_idx: Optional[Dict[int, int]] = None
+        self._cached_item_sim: Optional[np.ndarray] = None
 
     def get_time_context(self, dt: Optional[datetime.datetime] = None) -> str:
         hour = (dt or datetime.datetime.now()).hour
@@ -86,35 +93,59 @@ class RecommendationEngine:
             pass
 
     def _build_content_matrix(self, foods: List[Dict[str, Any]]) -> Tuple[TfidfVectorizer, Any, Dict[int, int]]:
-        cats = query_db("SELECT id, name FROM food_categories") or []
-        cat_name_map = {int(c["id"]): c["name"] for c in cats}
-
-        corpus = []
-        id_to_idx: Dict[int, int] = {}
-        for idx, f in enumerate(foods):
-            fid = int(f["id"])
-            id_to_idx[fid] = idx
-            cat_n = cat_name_map.get(int(f["category_id"]), "")
-            veg_tag = "vegetarian veg" if int(f.get("is_veg", 1)) == 1 else "nonveg"
-            price_val = float(f.get("price") or 60.0)
-            price_tier = "budget_value" if price_val <= 60 else ("mid_range" if price_val <= 110 else "premium_meal")
-            doc = " ".join([
+        sig = tuple(
+            (
+                int(f["id"]),
                 str(f.get("name") or ""),
-                cat_n,
+                int(f.get("category_id") or 0),
+                int(f.get("is_veg", 1)),
+                round(float(f.get("price") or 60.0), 2),
                 str(f.get("ingredients") or ""),
-                str(f.get("description") or ""),
                 str(f.get("spice_level") or ""),
-                veg_tag,
-                price_tier,
-            ])
-            corpus.append(doc)
+            )
+            for f in foods
+        )
+        with self._tfidf_lock:
+            if (
+                sig == self._catalog_sig
+                and self._vectorizer is not None
+                and self._tfidf_matrix is not None
+                and self._cached_id_to_idx is not None
+            ):
+                return self._vectorizer, self._tfidf_matrix, dict(self._cached_id_to_idx)
 
-        vectorizer = TfidfVectorizer(stop_words="english", ngram_range=(1, 2), min_df=1)
-        matrix = vectorizer.fit_transform(corpus)
-        self._vectorizer = vectorizer
-        self._tfidf_matrix = matrix
-        self._food_ids_index = [int(f["id"]) for f in foods]
-        return vectorizer, matrix, id_to_idx
+            cats = query_db("SELECT id, name FROM food_categories") or []
+            cat_name_map = {int(c["id"]): c["name"] for c in cats}
+
+            corpus = []
+            id_to_idx: Dict[int, int] = {}
+            for idx, f in enumerate(foods):
+                fid = int(f["id"])
+                id_to_idx[fid] = idx
+                cat_n = cat_name_map.get(int(f["category_id"]), "")
+                veg_tag = "vegetarian veg" if int(f.get("is_veg", 1)) == 1 else "nonveg"
+                price_val = float(f.get("price") or 60.0)
+                price_tier = "budget_value" if price_val <= 60 else ("mid_range" if price_val <= 110 else "premium_meal")
+                doc = " ".join([
+                    str(f.get("name") or ""),
+                    cat_n,
+                    str(f.get("ingredients") or ""),
+                    str(f.get("description") or ""),
+                    str(f.get("spice_level") or ""),
+                    veg_tag,
+                    price_tier,
+                ])
+                corpus.append(doc)
+
+            vectorizer = TfidfVectorizer(stop_words="english", ngram_range=(1, 2), min_df=1)
+            matrix = vectorizer.fit_transform(corpus)
+            self._vectorizer = vectorizer
+            self._tfidf_matrix = matrix
+            self._food_ids_index = [int(f["id"]) for f in foods]
+            self._catalog_sig = sig
+            self._cached_id_to_idx = dict(id_to_idx)
+            self._cached_item_sim = cosine_similarity(matrix)
+            return vectorizer, matrix, id_to_idx
 
     def _get_user_feedback_weights(self, exclude_order_ids: Optional[set] = None) -> Dict[Tuple[int, int], float]:
         """Returns (student_id, food_id) -> mean explicit rating (1..5) from feedback linked via order_items."""
@@ -143,10 +174,13 @@ class RecommendationEngine:
         """Computes normalized empirical dish demand share in the target meal period."""
         slot_counts: Dict[int, float] = {}
         for r in order_rows:
-            dt = self._parse_dt(r.get("created_at"))
-            if dt is None:
-                continue
-            if self.get_time_context(dt) == time_ctx:
+            r_ctx = r.get("_time_ctx")
+            if r_ctx is None:
+                dt = r.get("_parsed_dt") or self._parse_dt(r.get("created_at"))
+                if dt is None:
+                    continue
+                r_ctx = self.get_time_context(dt)
+            if r_ctx == time_ctx:
                 fid = int(r["food_id"])
                 slot_counts[fid] = slot_counts.get(fid, 0.0) + float(r.get("qty") or 1.0)
         max_sc = max(slot_counts.values(), default=0.0)
@@ -678,6 +712,13 @@ class RecommendationEngine:
             ORDER BY o.student_id ASC, o.created_at ASC
         """) or []
 
+        db_tag = Config.SQLITE_PATH if Config.DB_TYPE == "sqlite" else f"{Config.PG_HOST}:{Config.PG_DATABASE}"
+        max_oid = max((int(o["order_id"]) for o in all_orders), default=0)
+        eval_cache_key = f"rec:eval:{k}:{db_tag}:{len(all_orders)}:{max_oid}:{len(all_foods)}"
+        cached_eval = inference_cache.get(eval_cache_key)
+        if cached_eval is not None:
+            return cached_eval
+
         user_orders: Dict[int, List[Dict[str, Any]]] = {}
         for o in all_orders:
             user_orders.setdefault(int(o["student_id"]), []).append(o)
@@ -699,8 +740,12 @@ class RecommendationEngine:
         user_meta_map = {int(u["id"]): u for u in user_meta_rows}
 
         _, tfidf_matrix, id_to_idx = self._build_content_matrix(all_foods)
-        item_sim = cosine_similarity(tfidf_matrix)
+        item_sim = self._cached_item_sim if self._cached_item_sim is not None else cosine_similarity(tfidf_matrix)
         all_order_lines = self._fetch_order_lines()
+        for line in all_order_lines:
+            pdt = self._parse_dt(line.get("created_at"))
+            line["_parsed_dt"] = pdt
+            line["_time_ctx"] = self.get_time_context(pdt) if pdt is not None else None
         fb_map = self._get_user_feedback_weights()
 
         def _metrics_for_rec(rec_ids: List[int], rel_set: set, seen_train: Optional[set] = None) -> Tuple[float, float, float, float, float]:
@@ -748,7 +793,7 @@ class RecommendationEngine:
             # Causal filter: exclude ALL held-out last orders AND any order >= holdout_dt
             causal_lines = [
                 r for r in train_lines_global
-                if holdout_dt is None or (self._parse_dt(r.get("created_at")) or datetime.datetime.min) < holdout_dt
+                if holdout_dt is None or (r.get("_parsed_dt") or datetime.datetime.min) < holdout_dt
             ]
             if not causal_lines:
                 causal_lines = train_lines_global
@@ -846,7 +891,7 @@ class RecommendationEngine:
             cold_base_p.append(cbp); cold_base_r.append(cbr); cold_base_n.append(cbn)
 
         n_catalog = max(1, len(all_foods))
-        return {
+        eval_result = {
             "status": "evaluated",
             "protocol": "causal_leave_last_order_out_zero_leakage",
             "k": k,
@@ -886,6 +931,7 @@ class RecommendationEngine:
                 f"ndcg_at_{k}": round(float(np.mean(sparse_hyb_n)), 4) if sparse_hyb_n else None,
             },
         }
+        return inference_cache.set(eval_cache_key, eval_result, ttl=120)
 
 
 recommendation_engine = RecommendationEngine()

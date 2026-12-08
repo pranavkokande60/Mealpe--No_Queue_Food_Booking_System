@@ -1,6 +1,10 @@
 import math
+import logging
 import datetime
+import threading
 from typing import Dict, List, Any, Tuple, Optional
+
+logger = logging.getLogger(__name__)
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestRegressor, GradientBoostingRegressor, HistGradientBoostingRegressor
@@ -74,22 +78,32 @@ class PrepTimePredictionEngine:
     ]
 
     def __init__(self):
+        self._model_lock = threading.RLock()
+        self._loaded = False
         self.model = None
         self.metadata: Dict[str, Any] = {}
-        self._load_or_train_model()
+
+    def _ensure_loaded(self) -> None:
+        if self._loaded and self.model is not None:
+            return
+        with self._model_lock:
+            if not self._loaded or self.model is None:
+                self._load_or_train_model()
 
     def _load_or_train_model(self):
-        bundle = model_registry.load_artifact(self.ARTIFACT_NAME)
-        if isinstance(bundle, dict) and bundle.get("version") == self.MODEL_VERSION and bundle.get("model") is not None:
-            self.model = bundle["model"]
-            self.metadata = bundle.get("metadata", {})
-            return
-        try:
-            from flask import has_app_context
-            if has_app_context():
+        with self._model_lock:
+            bundle = model_registry.load_artifact(self.ARTIFACT_NAME)
+            if isinstance(bundle, dict) and bundle.get("version") == self.MODEL_VERSION and bundle.get("model") is not None:
+                self.model = bundle["model"]
+                self.metadata = bundle.get("metadata", {})
+                self._loaded = True
+                return
+            try:
                 self.train_model()
-        except Exception:
-            pass
+                self._loaded = True
+            except Exception as exc:
+                logger.warning("Prep time model load/train fallback activated: %s", exc)
+                self._loaded = True
 
     @classmethod
     def map_category_to_station(cls, category_name: Optional[str]) -> str:
@@ -726,6 +740,7 @@ class PrepTimePredictionEngine:
         }
 
     def estimate_prep_and_queue(self, item_specs: List[Dict[str, Any]], priority: str = "NORMAL") -> Dict[str, Any]:
+        self._ensure_loaded()
         now = datetime.datetime.now()
         prio_str = str(priority or "NORMAL").strip().upper()
         if prio_str not in self.PRIORITY_WEIGHT:
@@ -828,7 +843,17 @@ class PrepTimePredictionEngine:
                 station_active_portions, prio_num, hr, is_peak, dow, is_wknd,
                 is_evt, adv_bk, q_len, crowd_score, demand_load,
             ]])
-            raw_est = float(self.model.predict(vec)[0])
+            try:
+                raw_est = float(self.model.predict(vec)[0])
+            except Exception as exc:
+                logger.warning("Prep model prediction failed; using queueing fallback: %s", exc)
+                raw_est = self._queueing_formula(
+                    max_prep, sum_prep, total_portions, distinct_items,
+                    active_orders, active_portions, is_peak,
+                    station_active_portions=station_active_portions,
+                    food_complexity_score=complexity_score,
+                    order_priority_num=prio_num,
+                )
         else:
             raw_est = self._queueing_formula(
                 max_prep, sum_prep, total_portions, distinct_items,
@@ -1213,6 +1238,7 @@ class PrepTimePredictionEngine:
         }
 
     def get_model_info(self) -> Dict[str, Any]:
+        self._ensure_loaded()
         if not self.metadata:
             reg = model_registry.get_model_metadata("prep_time_prediction")
             if reg:

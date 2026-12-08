@@ -3,6 +3,25 @@
  * LocalStorage Cart Management, Dynamic UI Updates, Toast Alerts, and Notification Center
  */
 
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function safeImageUrl(url) {
+  const s = String(url ?? '').trim();
+  if (s.startsWith('/') && !s.startsWith('//')) return s;
+  if (/^https?:\/\//i.test(s)) return s;
+  return '/static/images/placeholder-food.svg';
+}
+
+window.escapeHtml = escapeHtml;
+window.safeImageUrl = safeImageUrl;
+
 class CartManager {
   constructor() {
     this.storageKey = 'smart_canteen_cart';
@@ -81,9 +100,13 @@ class CartManager {
     if (!toastContainer) return;
 
     const toast = document.createElement('div');
-    toast.className = `alert alert-${type} shadow-lg rounded-3 mb-2 animate__animated animate__fadeInRight`;
+    const safeType = String(type || 'info').replace(/[^a-z-]/gi, '') || 'info';
+    toast.className = `alert alert-${safeType} shadow-lg rounded-3 mb-2 animate__animated animate__fadeInRight`;
     toast.style.minWidth = '250px';
-    toast.innerHTML = `<i class="fa-solid fa-bell me-2"></i> ${message}`;
+    const icon = document.createElement('i');
+    icon.className = 'fa-solid fa-bell me-2';
+    toast.appendChild(icon);
+    toast.appendChild(document.createTextNode(' ' + String(message ?? '')));
     toastContainer.appendChild(toast);
 
     setTimeout(() => {
@@ -112,24 +135,27 @@ class CartManager {
       document.getElementById('cart-summary-section')?.classList.remove('d-none');
       let html = '';
       this.cart.forEach(item => {
+        const itemId = Number(item.id) || 0;
+        const itemPrice = Number(item.price) || 0;
+        const itemQty = Number(item.quantity) || 0;
         html += `
           <div class="d-flex align-items-center justify-content-between p-3 bg-white rounded-3 border mb-2">
             <div class="d-flex align-items-center gap-3">
               <span class="${item.is_veg ? 'indicator-veg' : 'indicator-nonveg'}"></span>
-              <img src="${item.image_url}" class="rounded-3" width="60" height="60" style="object-fit: cover;">
+              <img src="${escapeHtml(safeImageUrl(item.image_url))}" class="rounded-3" width="60" height="60" style="object-fit: cover;">
               <div>
-                <h6 class="fw-bold mb-1">${item.name}</h6>
-                <div class="text-muted small">₹${item.price.toFixed(2)} each</div>
+                <h6 class="fw-bold mb-1">${escapeHtml(item.name)}</h6>
+                <div class="text-muted small">₹${itemPrice.toFixed(2)} each</div>
               </div>
             </div>
             <div class="d-flex align-items-center gap-3">
               <div class="qty-control">
-                <button type="button" class="qty-btn" onclick="window.cartManager.updateQuantity(${item.id}, -1)">-</button>
-                <span class="qty-count">${item.quantity}</span>
-                <button type="button" class="qty-btn" onclick="window.cartManager.updateQuantity(${item.id}, 1)">+</button>
+                <button type="button" class="qty-btn" onclick="window.cartManager.updateQuantity(${itemId}, -1)">-</button>
+                <span class="qty-count">${itemQty}</span>
+                <button type="button" class="qty-btn" onclick="window.cartManager.updateQuantity(${itemId}, 1)">+</button>
               </div>
               <div class="fw-bold text-dark" style="min-width: 70px; text-align: right;">
-                ₹${(item.price * item.quantity).toFixed(2)}
+                ₹${(itemPrice * itemQty).toFixed(2)}
               </div>
             </div>
           </div>
@@ -157,7 +183,7 @@ class CartManager {
       .then(data => {
         const prepEl = document.getElementById('cart-estimated-prep');
         if (prepEl) {
-          prepEl.innerHTML = `⚡ Estimated Prep Time: <b>${data.prep_minutes} mins</b> (Pickup at <b>${data.pickup_time_str}</b>)`;
+          prepEl.innerHTML = `⚡ Estimated Prep Time: <b>${escapeHtml(data.prep_minutes)} mins</b> (Pickup at <b>${escapeHtml(data.pickup_time_str)}</b>)`;
         }
       });
     }
@@ -262,6 +288,9 @@ class FoodRescueNotifier {
     const origPrice = parseFloat(offer.original_price).toFixed(2);
     const rescuePrice = parseFloat(offer.rescue_price).toFixed(2);
 
+    const discountPct = Number(offer.discount_percent) || 0;
+    const qtyAvail = Number(offer.quantity_available) || 0;
+
     alertCard.innerHTML = `
       <div class="d-flex align-items-center justify-content-between mb-2">
         <span class="badge bg-danger text-white rounded-pill px-2 py-1 fw-bold">
@@ -271,20 +300,20 @@ class FoodRescueNotifier {
       </div>
       <div class="fw-bold text-dark small mb-2">A fresh meal is available and may go to waste!</div>
       <div class="d-flex align-items-center gap-3 bg-light p-2 rounded-3 mb-2 border">
-        <img src="${offer.image_url}" width="48" height="48" class="rounded-3" style="object-fit: cover;">
+        <img src="${escapeHtml(safeImageUrl(offer.image_url))}" width="48" height="48" class="rounded-3" style="object-fit: cover;">
         <div class="flex-grow-1">
-          <div class="fw-bold small text-dark">${offer.food_name}</div>
+          <div class="fw-bold small text-dark">${escapeHtml(offer.food_name)}</div>
           <div class="small">
             <del class="text-muted">₹${origPrice}</del> 
             <b class="text-danger ms-1">₹${rescuePrice}</b>
-            <span class="badge bg-danger-subtle text-danger ms-1" style="font-size: 0.68rem;">Save ${offer.discount_percent}%</span>
+            <span class="badge bg-danger-subtle text-danger ms-1" style="font-size: 0.68rem;">Save ${discountPct}%</span>
           </div>
-          <div class="small text-muted">Quantity: <b>${offer.quantity_available}</b></div>
+          <div class="small text-muted">Quantity: <b>${qtyAvail}</b></div>
         </div>
       </div>
       <div class="small text-muted mb-2">
-        <div><i class="fa-solid fa-location-dot text-danger me-1"></i> ${offer.collection_point}</div>
-        <div><i class="fa-regular fa-clock text-warning me-1"></i> Deadline: <b>${offer.time_remaining_str || '45 mins left'}</b></div>
+        <div><i class="fa-solid fa-location-dot text-danger me-1"></i> ${escapeHtml(offer.collection_point)}</div>
+        <div><i class="fa-regular fa-clock text-warning me-1"></i> Deadline: <b>${escapeHtml(offer.time_remaining_str || '45 mins left')}</b></div>
       </div>
       <div class="d-flex gap-2">
         <a href="/student/dashboard#food-rescue" class="btn btn-danger btn-sm rounded-pill flex-fill fw-bold">⚡ Buy Now</a>

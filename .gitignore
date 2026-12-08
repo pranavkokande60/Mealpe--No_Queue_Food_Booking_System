@@ -4,6 +4,8 @@ __pycache__/
 *$py.class
 *.env
 .env
+.env.*
+!.env.example
 .venv
 env/
 venv/
@@ -19,8 +21,12 @@ venv.bak/
 .DS_Store
 Thumbs.db
 
-# Logs & Temporary Files
+# Logs, Backups, Uploads & Temporary Files
 *.log
+*.bak
+logs/
+backups/
+static/uploads/
 scratch/
 tmp/
 reports/*.pdf

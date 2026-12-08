@@ -48,6 +48,14 @@ class TTLCache:
                 self._store.pop(k, None)
             return len(keys)
 
+    def size(self) -> int:
+        with self._lock:
+            now = time.monotonic()
+            expired = [k for k, (exp, _) in self._store.items() if exp <= now]
+            for k in expired:
+                self._store.pop(k, None)
+            return len(self._store)
+
 
 inference_cache = TTLCache(default_ttl=getattr(Config, "INFERENCE_CACHE_TTL_SECONDS", 90))
 

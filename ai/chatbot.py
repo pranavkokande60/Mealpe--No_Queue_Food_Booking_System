@@ -99,8 +99,12 @@ class CanteenChatbot:
 
         # 3. Recommendations: "what should i eat", "recommend", "suggest", "hungry"
         if any(w in text for w in ['what should i eat', 'recommend', 'suggest', 'hungry', 'what to eat', 'good today']):
-            recs = recommendation_engine.get_recommendations_for_user(user_id if user_id else 1, limit=3)
-            rec_texts = [f"• **{r['name']}** (₹{int(r['price'])}) - _{r['ai_reason']}_" for r in recs]
+            if user_id:
+                recs = recommendation_engine.get_recommendations_for_user(user_id, limit=3)
+                rec_texts = [f"• **{r['name']}** (₹{int(r['price'])}) - _{r['ai_reason']}_" for r in recs]
+            else:
+                recs = recommendation_engine.get_trending_items(limit=3)
+                rec_texts = [f"• **{t['name']}** (₹{int(t['price'])}) - _Popular student pick_" for t in recs]
             return {
                 "reply": "Here are my top AI recommendations curated for you right now:\n\n" + "\n".join(rec_texts),
                 "action_link": "/student/menu",
@@ -182,7 +186,10 @@ class CanteenChatbot:
             """, (user_id,))
             
             if past:
-                lines = [f"• **{p['order_number']}** ({p['created_at'].split()[0]}): {p['item_summary']} — ₹{p['final_amount']}" for p in past]
+                lines = [
+                    f"• **{p['order_number']}** ({str(p['created_at'])[:10]}): {p['item_summary']} — ₹{p['final_amount']}"
+                    for p in past
+                ]
                 return {
                     "reply": "Your Recent Orders:\n\n" + "\n".join(lines),
                     "action_link": "/student/order-history",

@@ -78,6 +78,7 @@ CREATE TABLE IF NOT EXISTS orders (
     completed_at DATETIME NULL,
     actual_prep_minutes DECIMAL(6,2) NULL,
     order_priority VARCHAR(20) DEFAULT 'NORMAL',
+    idempotency_key VARCHAR(80) NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE
@@ -315,3 +316,10 @@ CREATE INDEX idx_rescue_offers_status ON food_rescue_offers(offer_status);
 CREATE INDEX idx_crowd_obs_at ON crowd_observations(observed_at);
 CREATE INDEX idx_rec_int_uf ON recommendation_interactions(student_id, food_id);
 CREATE INDEX idx_ai_dec_status ON ai_decisions(status);
+CREATE INDEX idx_order_items_order ON order_items(order_id);
+CREATE INDEX idx_order_items_food ON order_items(food_id);
+CREATE INDEX idx_notifications_user_read ON notifications(user_id, is_read);
+CREATE INDEX idx_payments_order ON payments(order_id);
+CREATE INDEX idx_feedback_order ON feedback(order_id);
+CREATE INDEX idx_food_ing_map_food ON food_ingredient_map(food_id);
+CREATE UNIQUE INDEX idx_orders_idempotency ON orders(idempotency_key);

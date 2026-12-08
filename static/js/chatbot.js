@@ -47,19 +47,33 @@ class CanteenBotWidget {
     const msgDiv = document.createElement('div');
     msgDiv.className = `chat-msg ${sender}`;
 
-    // Format simple markdown (bold **text**, bullet points)
-    let formattedText = text
+    const escapeChatHtml = (val) => String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+    // Escape untrusted HTML before applying lightweight markdown formatting
+    let formattedText = escapeChatHtml(text)
       .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
       .replace(/_(.*?)_/g, '<em>$1</em>')
       .replace(/\n/g, '<br/>');
 
     msgDiv.innerHTML = formattedText;
 
-    if (actionLink && actionText) {
+    const safeActionLink = (typeof actionLink === 'string' && actionLink.startsWith('/') && !actionLink.startsWith('//') && !actionLink.includes('\\'))
+      ? actionLink
+      : null;
+
+    if (safeActionLink && actionText) {
       const btn = document.createElement('a');
-      btn.href = actionLink;
+      btn.href = safeActionLink;
       btn.className = 'btn btn-sm btn-brand mt-2 d-inline-block text-white text-decoration-none';
-      btn.innerHTML = `<i class="fa-solid fa-arrow-right me-1"></i> ${actionText}`;
+      const icon = document.createElement('i');
+      icon.className = 'fa-solid fa-arrow-right me-1';
+      btn.appendChild(icon);
+      btn.appendChild(document.createTextNode(' ' + String(actionText)));
       msgDiv.appendChild(document.createElement('br'));
       msgDiv.appendChild(btn);
     }

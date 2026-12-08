@@ -15,6 +15,8 @@
         <h5 class="fw-bold mb-3">1. Select Payment Method</h5>
 
         <form id="checkout-form" action="{{ url_for('student.checkout') }}" method="POST">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="idempotency_key" id="checkout-idempotency-key" value="{{ checkout_idem_key|default('', true) }}">
           <input type="hidden" name="cart_data" id="checkout-cart-data">
           <input type="hidden" name="coupon_code" id="checkout-coupon-code">
 
@@ -142,14 +144,40 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Render items in review list
   const list = document.getElementById('checkout-items-list');
+  const escCheckoutHtml = window.escapeHtml || (val => String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;'));
+  const checkoutForm = document.getElementById('checkout-form');
+  const idemInput = document.getElementById('checkout-idempotency-key');
+  if (idemInput && !idemInput.value && window.crypto && typeof window.crypto.randomUUID === 'function') {
+    idemInput.value = window.crypto.randomUUID();
+  }
+  if (checkoutForm) {
+    checkoutForm.addEventListener('submit', function (e) {
+      if (checkoutForm.dataset.submitted === '1') {
+        e.preventDefault();
+        return;
+      }
+      checkoutForm.dataset.submitted = '1';
+      const btn = checkoutForm.querySelector('button[type="submit"]');
+      if (btn) {
+        btn.disabled = true;
+      }
+    });
+  }
   const cart = window.cartManager.cart;
   if (list && cart.length > 0) {
     let html = '';
     cart.forEach(i => {
+      const qty = Number(i.quantity) || 0;
+      const lineTotal = ((Number(i.price) || 0) * qty).toFixed(2);
       html += `
         <div class="d-flex justify-content-between small py-1 border-bottom">
-          <span>${i.quantity}x ${i.name}</span>
-          <span class="fw-bold">₹${(i.price * i.quantity).toFixed(2)}</span>
+          <span>${qty}x ${escCheckoutHtml(i.name)}</span>
+          <span class="fw-bold">₹${lineTotal}</span>
         </div>
       `;
     });

@@ -93,6 +93,7 @@ class AIDecisionSupportEngine:
         self,
         target_date: Optional[datetime.date] = None,
         sync_decisions: bool = True,
+        include_raw_snapshots: bool = False,
     ) -> Dict[str, Any]:
         """
         Executes all 8 AI/inventory/rescue interfaces with fault isolation, builds the 4 unified
@@ -440,7 +441,7 @@ class AIDecisionSupportEngine:
         ]
         degraded_count = sum(1 for m in modules_status if m["status"] != "OK")
 
-        return {
+        result = {
             "generated_at": datetime.datetime.now().isoformat(timespec="seconds"),
             "target_date": dt_str,
             "system_health": "DEGRADED" if degraded_count > 0 else "HEALTHY",
@@ -455,6 +456,17 @@ class AIDecisionSupportEngine:
             "decisions": decisions,
             "decision_stats": stats,
         }
+        if include_raw_snapshots:
+            result["_raw_snapshots"] = {
+                "demand": dem_data,
+                "inventory": inv_data,
+                "crowd": crowd_bundle,
+                "prep_wait": q_bundle,
+                "rescue": rescue_bundle,
+                "recsys": recsys_bundle,
+                "sentiment": fb_data,
+            }
+        return result
 
     def _collect_rescue_snapshot(self) -> Dict[str, Any]:
         from services.rescue_service import rescue_service

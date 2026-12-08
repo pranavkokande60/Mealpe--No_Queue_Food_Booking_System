@@ -123,12 +123,13 @@ class InventoryService:
         """Connects actual non-cancelled food sales directly to recipe-based ingredient consumption."""
         rows = query_db("""
             SELECT m.inventory_id,
-                   (oi.quantity * m.quantity_per_unit) AS used_qty,
-                   o.created_at AS order_dt
+                   DATE(o.created_at) AS order_date,
+                   SUM(oi.quantity * m.quantity_per_unit) AS used_qty
             FROM order_items oi
             JOIN orders o ON oi.order_id = o.id
             JOIN food_ingredient_map m ON oi.food_id = m.food_id
             WHERE o.order_status != 'CANCELLED'
+            GROUP BY m.inventory_id, DATE(o.created_at)
         """) or []
 
         if not rows:
@@ -142,7 +143,7 @@ class InventoryService:
         for r in rows:
             iid = int(r["inventory_id"])
             qty = float(r["used_qty"] or 0.0)
-            dt = self._parse_date(r.get("order_dt"))
+            dt = self._parse_date(r.get("order_date"))
             if dt is not None:
                 all_dates.add(dt)
             entry = agg.setdefault(iid, {"total_used": 0.0, "last_7d_used": 0.0, "dates": set()})
@@ -166,16 +167,19 @@ class InventoryService:
 
     def _get_historical_tx_summary(self) -> Dict[int, Dict[str, Any]]:
         rows = query_db("""
-            SELECT inventory_id, transaction_type, quantity, created_at
+            SELECT inventory_id,
+                   UPPER(COALESCE(transaction_type, '')) AS ttype,
+                   SUM(quantity) AS total_qty,
+                   MAX(created_at) AS max_dt
             FROM inventory_transactions
-            ORDER BY created_at DESC
+            GROUP BY inventory_id, UPPER(COALESCE(transaction_type, ''))
         """) or []
         summary: Dict[int, Dict[str, Any]] = {}
         for r in rows:
             iid = int(r["inventory_id"])
-            ttype = str(r.get("transaction_type") or "").upper()
-            qty = float(r.get("quantity") or 0.0)
-            dt = self._parse_date(r.get("created_at"))
+            ttype = str(r.get("ttype") or "").upper()
+            qty = float(r.get("total_qty") or 0.0)
+            dt = self._parse_date(r.get("max_dt"))
             entry = summary.setdefault(iid, {
                 "used": 0.0,
                 "restored": 0.0,

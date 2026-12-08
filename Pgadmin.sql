@@ -185,16 +185,16 @@ CREATE TABLE IF NOT EXISTS ai_predictions (
 -- INSERT INITIAL SEED DATA
 -- ============================================================================
 
--- 1. Insert Default Users (Admin: admin123, Staff: staff123, Student: student123)
+-- 1. Insert Default Users (accounts start locked; assign credentials via scripts/manage_credentials.py)
 INSERT INTO users (id, name, email, phone, student_id, password_hash, role, wallet_balance, dietary_pref) VALUES
-(1, 'Prof. Arvind Sharma', 'admin@smartcanteen.com', '9876543210', 'EMP001', '$2b$12$DnKwZiagQCE0hDMQD.wp3OMCYfrLpXYJz4g1XRSKkC6z5wjk2Lafy', 'admin', 5000.00, 'veg'),
-(2, 'Operations Manager', 'manager@smartcanteen.com', '9876543211', 'EMP002', '$2b$12$DnKwZiagQCE0hDMQD.wp3OMCYfrLpXYJz4g1XRSKkC6z5wjk2Lafy', 'admin', 5000.00, 'all'),
-(3, 'Chef Ramesh (Head Chef)', 'staff@smartcanteen.com', '9876543220', 'STF001', '$2b$12$S.m9Jrhvq2kb3a9me6NSkueT6QonKzBuP59.GNHgNu8XHnOAH8D9q', 'staff', 1000.00, 'all'),
-(4, 'Kitchen Staff Suresh', 'suresh@smartcanteen.com', '9876543221', 'STF002', '$2b$12$S.m9Jrhvq2kb3a9me6NSkueT6QonKzBuP59.GNHgNu8XHnOAH8D9q', 'staff', 1000.00, 'all'),
-(5, 'Counter Staff Priya', 'priya@smartcanteen.com', '9876543222', 'STF003', '$2b$12$S.m9Jrhvq2kb3a9me6NSkueT6QonKzBuP59.GNHgNu8XHnOAH8D9q', 'staff', 1000.00, 'veg'),
-(6, 'Rahul Verma', 'student@smartcanteen.com', '9123456780', 'STU2024001', '$2b$12$C65i1UJQ9c57.ETMfcx6.OacV7PxUVuyQy8L97r/zDfZUfWR4NjTC', 'student', 750.00, 'veg'),
-(7, 'Aarav Mehta', 'aarav.mehta@college.edu', '9123456781', 'STU2024002', '$2b$12$C65i1UJQ9c57.ETMfcx6.OacV7PxUVuyQy8L97r/zDfZUfWR4NjTC', 'student', 450.00, 'all'),
-(8, 'Ananya Sharma', 'ananya.s@college.edu', '9123456782', 'STU2024003', '$2b$12$C65i1UJQ9c57.ETMfcx6.OacV7PxUVuyQy8L97r/zDfZUfWR4NjTC', 'student', 920.00, 'veg');
+(1, 'Prof. Arvind Sharma', 'admin@smartcanteen.com', '9876543210', 'EMP001', '!LOCKED_SET_VIA_MANAGE_CREDENTIALS!', 'admin', 5000.00, 'veg'),
+(2, 'Operations Manager', 'manager@smartcanteen.com', '9876543211', 'EMP002', '!LOCKED_SET_VIA_MANAGE_CREDENTIALS!', 'admin', 5000.00, 'all'),
+(3, 'Chef Ramesh (Head Chef)', 'staff@smartcanteen.com', '9876543220', 'STF001', '!LOCKED_SET_VIA_MANAGE_CREDENTIALS!', 'staff', 1000.00, 'all'),
+(4, 'Kitchen Staff Suresh', 'suresh@smartcanteen.com', '9876543221', 'STF002', '!LOCKED_SET_VIA_MANAGE_CREDENTIALS!', 'staff', 1000.00, 'all'),
+(5, 'Counter Staff Priya', 'priya@smartcanteen.com', '9876543222', 'STF003', '!LOCKED_SET_VIA_MANAGE_CREDENTIALS!', 'staff', 1000.00, 'veg'),
+(6, 'Rahul Verma', 'student@smartcanteen.com', '9123456780', 'STU2024001', '!LOCKED_SET_VIA_MANAGE_CREDENTIALS!', 'student', 750.00, 'veg'),
+(7, 'Aarav Mehta', 'aarav.mehta@college.edu', '9123456781', 'STU2024002', '!LOCKED_SET_VIA_MANAGE_CREDENTIALS!', 'student', 450.00, 'all'),
+(8, 'Ananya Sharma', 'ananya.s@college.edu', '9123456782', 'STU2024003', '!LOCKED_SET_VIA_MANAGE_CREDENTIALS!', 'student', 920.00, 'veg');
 
 -- 2. Insert Food Categories
 INSERT INTO food_categories (id, name, description, icon, image_url, display_order) VALUES

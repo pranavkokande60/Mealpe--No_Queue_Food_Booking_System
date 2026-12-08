@@ -1,0 +1,13 @@
+{
+  "name": "Smart Canteen AI Platform",
+  "image": "mcr.microsoft.com/devcontainers/python:3.9",
+  "forwardPorts": [5000],
+  "portsAttributes": {
+    "5000": {
+      "label": "Smart Canteen Web App",
+      "onAutoForward": "openBrowser"
+    }
+  },
+  "postCreateCommand": "pip install -r requirements.txt && python init_db.py",
+  "postStartCommand": "python app.py"
+}

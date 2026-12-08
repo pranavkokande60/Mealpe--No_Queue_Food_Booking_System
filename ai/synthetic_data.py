@@ -1,16 +1,24 @@
+import os
 import datetime
 import random
-import bcrypt
+import secrets
+from utils.security import hash_password
+
 
 def get_hashed_password(password: str) -> str:
-    """Hash password using bcrypt"""
-    salt = bcrypt.gensalt()
-    return bcrypt.hashpw(password.encode('utf-8'), salt).decode('utf-8')
+    """Hash password using SHA-256 pre-hashed bcrypt for length safety and consistency."""
+    return hash_password(password)
 
-# Demo User Credentials (securely hashed)
-DEFAULT_PASSWORD_HASH = get_hashed_password('Student@123')
-ADMIN_PASSWORD_HASH = get_hashed_password('Admin@123')
-STAFF_PASSWORD_HASH = get_hashed_password('Staff@123')
+
+def _seed_password(env_name: str) -> str:
+    val = os.environ.get(env_name, "").strip()
+    return val if val else secrets.token_urlsafe(18)
+
+
+# Seed user hashes are generated from environment overrides or unique random tokens per run.
+DEFAULT_PASSWORD_HASH = get_hashed_password(_seed_password("MEALPE_SEED_STUDENT_PASSWORD"))
+ADMIN_PASSWORD_HASH = get_hashed_password(_seed_password("MEALPE_SEED_ADMIN_PASSWORD"))
+STAFF_PASSWORD_HASH = get_hashed_password(_seed_password("MEALPE_SEED_STAFF_PASSWORD"))
 
 FOOD_CATEGORIES = [
     {"id": 1, "name": "Breakfast", "description": "Fresh, wholesome morning energy boosters to start your college day right", "icon": "fa-sun", "image_url": "https://images.unsplash.com/photo-1533089860892-a7c6f0a88666?w=500&auto=format&fit=crop&q=80", "display_order": 1},

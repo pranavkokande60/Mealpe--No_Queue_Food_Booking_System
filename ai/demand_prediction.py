@@ -1,7 +1,9 @@
 import os
 import time
 import math
+import logging
 import datetime
+import threading
 from typing import Dict, List, Any, Optional, Tuple
 import numpy as np
 import pandas as pd
@@ -17,11 +19,9 @@ from sklearn.inspection import permutation_importance
 from sklearn.metrics import r2_score, mean_absolute_error, mean_squared_error
 from sklearn.model_selection import TimeSeriesSplit
 
-try:
-    import shap
-    HAS_SHAP = True
-except ImportError:
-    HAS_SHAP = False
+HAS_SHAP = None
+
+logger = logging.getLogger(__name__)
 
 try:
     from xgboost import XGBRegressor
@@ -82,37 +82,53 @@ class DemandPredictionEngine:
     ]
 
     def __init__(self):
+        self._model_lock = threading.RLock()
+        self._loaded = False
         self.model = None
         self.q_low_model = None
         self.q_high_model = None
         self.explainer = None
         self.metadata: Dict[str, Any] = {}
         self.model_path = os.path.join(Config.AI_MODELS_DIR, self.ARTIFACT_NAME)
-        self._load_or_train_model()
+
+    def _ensure_loaded(self) -> None:
+        if self._loaded and self.model is not None:
+            return
+        with self._model_lock:
+            if not self._loaded or self.model is None:
+                self._load_or_train_model()
 
     def _load_or_train_model(self):
-        bundle = model_registry.load_artifact(self.ARTIFACT_NAME)
-        if isinstance(bundle, dict) and bundle.get("version") == self.MODEL_VERSION and bundle.get("model") is not None:
-            self.model = bundle["model"]
-            self.q_low_model = bundle.get("q_low_model")
-            self.q_high_model = bundle.get("q_high_model")
-            self.metadata = bundle.get("metadata", {})
-            self._init_shap_explainer()
-            return
-        try:
-            from flask import has_app_context
-            if has_app_context():
+        with self._model_lock:
+            bundle = model_registry.load_artifact(self.ARTIFACT_NAME)
+            if isinstance(bundle, dict) and bundle.get("version") == self.MODEL_VERSION and bundle.get("model") is not None:
+                self.model = bundle["model"]
+                self.q_low_model = bundle.get("q_low_model")
+                self.q_high_model = bundle.get("q_high_model")
+                self.metadata = bundle.get("metadata", {})
+                self._loaded = True
+                return
+            try:
                 self.train_model()
-        except Exception:
-            pass
+                self._loaded = True
+            except Exception as exc:
+                logger.warning("Demand model load/train fallback activated: %s", exc)
+                self._loaded = True
 
     def _init_shap_explainer(self):
-        self.explainer = None
-        if HAS_SHAP and self.model is not None:
-            try:
-                self.explainer = shap.TreeExplainer(self.model)
-            except Exception:
-                self.explainer = None
+        global HAS_SHAP
+        if self.explainer is not None or self.model is None:
+            return
+        if HAS_SHAP is False:
+            return
+        try:
+            import shap  # Lazy import avoids ~3s startup latency when SHAP isn't needed immediately
+            HAS_SHAP = True
+            self.explainer = shap.TreeExplainer(self.model)
+        except Exception:
+            if HAS_SHAP is None:
+                HAS_SHAP = False
+            self.explainer = None
 
     @staticmethod
     def _safe_mape(y_true: np.ndarray, y_pred: np.ndarray) -> float:
@@ -923,6 +939,7 @@ class DemandPredictionEngine:
         return lag_features, prior_promo_rate
 
     def _explain_prediction(self, feature_row: pd.DataFrame) -> List[Dict[str, Any]]:
+        self._init_shap_explainer()
         if self.explainer is not None:
             try:
                 shap_vals = self.explainer.shap_values(feature_row)
@@ -939,14 +956,14 @@ class DemandPredictionEngine:
         Generates cached, logged item-level demand forecasts with quantile intervals,
         anomaly alerts, demand_tier (HIGH/MEDIUM/LOW), SHAP attribution & meal-slot kitchen prep splits.
         """
-        if self.model is None:
-            self.train_model()
+        self._ensure_loaded()
 
         if target_date is None:
             target_date = datetime.date.today() + datetime.timedelta(days=1)
 
         dt_str = target_date.strftime("%Y-%m-%d")
-        cache_key = f"demand:{dt_str}"
+        db_tag = Config.SQLITE_PATH if Config.DB_TYPE == "sqlite" else f"{Config.PG_HOST}:{Config.PG_DATABASE}"
+        cache_key = f"demand:{db_tag}:{dt_str}"
         cached = inference_cache.get(cache_key)
         if cached is not None:
             return cached
@@ -982,6 +999,8 @@ class DemandPredictionEngine:
         day_str = day_names[dow]
 
         predictions: List[Dict[str, Any]] = []
+        feature_rows: List[Dict[str, Any]] = []
+        food_contexts: List[Tuple[Dict[str, Any], int, int, Dict[str, Any]]] = []
         for food in foods:
             fid = int(food["id"])
             cid = int(food["category_id"])
@@ -1011,18 +1030,51 @@ class DemandPredictionEngine:
                 "active_coupon_count": active_coupons,
                 **lags,
             }
-            X_df = pd.DataFrame([row])[self.FEATURE_COLS]
-            raw_pred = float(self.model.predict(X_df)[0]) if self.model is not None else lags["rolling_7d_mean"]
-            raw_pred = max(0.0, raw_pred * cal_mult)
+            feature_rows.append(row)
+            food_contexts.append((food, fid, cid, lags))
+
+        batch_df = pd.DataFrame(feature_rows)[self.FEATURE_COLS]
+        if self.model is not None:
+            try:
+                raw_preds_arr = np.asarray(self.model.predict(batch_df), dtype=float)
+            except Exception as exc:
+                logger.warning("Batch demand model prediction failed; using moving-average fallback: %s", exc)
+                raw_preds_arr = np.array([float(ctx[3]["rolling_7d_mean"]) for ctx in food_contexts], dtype=float)
+        else:
+            raw_preds_arr = np.array([float(ctx[3]["rolling_7d_mean"]) for ctx in food_contexts], dtype=float)
+
+        q_low_arr = None
+        q_high_arr = None
+        if self.q_low_model is not None and self.q_high_model is not None:
+            try:
+                q_low_arr = np.asarray(self.q_low_model.predict(batch_df), dtype=float)
+                q_high_arr = np.asarray(self.q_high_model.predict(batch_df), dtype=float)
+            except Exception:
+                q_low_arr = None
+                q_high_arr = None
+
+        batch_shap_vals = None
+        self._init_shap_explainer()
+        if self.explainer is not None:
+            try:
+                batch_shap_vals = np.asarray(self.explainer.shap_values(batch_df), dtype=float)
+            except Exception:
+                batch_shap_vals = None
+
+        imp_map = self.metadata.get("feature_importances", {})
+        fallback_shap = [{"feature": k, "impact": round(float(v), 3)} for k, v in list(imp_map.items())[:3]]
+
+        for row_idx, (food, fid, cid, lags) in enumerate(food_contexts):
+            raw_pred = max(0.0, float(raw_preds_arr[row_idx]) * cal_mult)
 
             if booked_guests > 15:
                 raw_pred *= (1.0 + min(booked_guests * 0.0025, 0.15))
 
             pred_qty = max(0, int(round(raw_pred)))
             # Quantile uncertainty bounds (tightly ordered around point forecast)
-            if self.q_low_model is not None and self.q_high_model is not None:
-                ql = max(0.0, float(self.q_low_model.predict(X_df)[0]) * cal_mult)
-                qh = max(0.0, float(self.q_high_model.predict(X_df)[0]) * cal_mult)
+            if q_low_arr is not None and q_high_arr is not None:
+                ql = max(0.0, float(q_low_arr[row_idx]) * cal_mult)
+                qh = max(0.0, float(q_high_arr[row_idx]) * cal_mult)
                 pred_low = max(0, min(pred_qty, int(round(ql))))
                 pred_high = max(pred_qty, int(round(max(qh, pred_qty + 1))))
             else:
@@ -1075,7 +1127,11 @@ class DemandPredictionEngine:
             if booked_guests > 10:
                 reasons.append(f"{int(booked_guests)} confirmed seat reservations")
 
-            shap_drivers = self._explain_prediction(X_df)
+            if batch_shap_vals is not None:
+                pairs = sorted(zip(self.FEATURE_COLS, batch_shap_vals[row_idx]), key=lambda x: abs(x[1]), reverse=True)[:3]
+                shap_drivers = [{"feature": k, "impact": round(float(v), 2)} for k, v in pairs]
+            else:
+                shap_drivers = fallback_shap
             interval_width = max(1, pred_high - pred_low)
             confidence = round(max(0.55, min(0.97, 1.0 - (interval_width / max(pred_qty * 2.2, 8.0)))), 2)
 
@@ -1153,8 +1209,7 @@ class DemandPredictionEngine:
         }
 
     def get_actual_vs_predicted_history(self, days: int = 7) -> List[Dict[str, Any]]:
-        if self.model is None:
-            self.train_model()
+        self._ensure_loaded()
 
         # Prefer stored strictly out-of-sample Validation & Held-Out Test daily comparison first
         meta = self.get_model_info() or {}
@@ -1206,6 +1261,7 @@ class DemandPredictionEngine:
         return comparison
 
     def get_model_info(self) -> Dict[str, Any]:
+        self._ensure_loaded()
         if not self.metadata:
             reg = model_registry.get_model_metadata("demand_forecasting")
             if reg:

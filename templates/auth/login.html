@@ -33,6 +33,7 @@
           </div>
 
           <form action="{{ url_for('auth.login') }}" method="POST" autocomplete="off">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             
             <div class="mb-3">
               <label class="form-label fw-semibold small text-muted" id="identifier-label">Email or Student ID</label>
@@ -113,7 +114,7 @@ function selectRole(role) {
     subtitle.textContent = 'Sign in to manage Live Kitchen Display (KDS)';
     icon.innerHTML = '<i class="fa-solid fa-kitchen-set text-danger"></i>';
     label.textContent = 'Staff Email or ID';
-    input.placeholder = 'Enter staff email (e.g. staff@smartcanteen.com)';
+    input.placeholder = 'Enter your staff email or ID';
     btn.textContent = 'Sign In to Kitchen KDS';
     regFooter.style.display = 'none';
   } else if (role === 'admin') {
@@ -121,7 +122,7 @@ function selectRole(role) {
     subtitle.textContent = 'Sign in to access AI Control Center & analytics';
     icon.innerHTML = '<i class="fa-solid fa-shield-halved text-danger"></i>';
     label.textContent = 'Administrator Email';
-    input.placeholder = 'Enter admin email (e.g. admin@smartcanteen.com)';
+    input.placeholder = 'Enter your administrator email';
     btn.textContent = 'Sign In as Admin';
     regFooter.style.display = 'none';
   }

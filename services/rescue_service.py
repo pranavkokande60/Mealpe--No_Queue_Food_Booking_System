@@ -1,11 +1,15 @@
 import datetime
-import random
+import secrets
 import threading
 import uuid
 from typing import List, Dict, Any, Optional
+from flask import g
 from database.db import query_db, execute_db, db_transaction
 from services.notification_service import notification_service
 from config import Config
+from utils.logger import get_logger
+
+logger = get_logger("mealpe.rescue")
 
 
 class RescueService:
@@ -411,8 +415,11 @@ class RescueService:
         Concurrency-safe, transactional atomic purchase of a staff-verified Food Rescue offer.
         Prevents unverified purchases, self-buy loops, and duplicate claims by the same student.
         """
-        if quantity < 1:
-            raise ValueError("Quantity must be at least 1.")
+        if int(quantity) < 1 or int(quantity) > 20:
+            raise ValueError("Quantity must be between 1 and 20.")
+        payment_method_clean = str(payment_method or "wallet").strip().lower()
+        if payment_method_clean not in ("wallet", "upi", "card", "cash_on_pickup", "cash"):
+            raise ValueError("Unsupported payment method selected.")
 
         self._sync_expired_offers()
 
@@ -434,11 +441,13 @@ class RescueService:
                 pass
 
         with self._claim_lock, db_transaction():
-            offer = query_db("""
+            backend = getattr(g, "db_backend", "sqlite")
+            for_update = " FOR UPDATE" if backend in ("postgres", "mysql") else ""
+            offer = query_db(f"""
                 SELECT ro.*, f.name as food_name, f.image_url, f.is_veg
                 FROM food_rescue_offers ro
                 JOIN food_items f ON ro.food_id = f.id
-                WHERE ro.id = %s
+                WHERE ro.id = %s{for_update}
             """, (offer_id,), one=True)
 
             if not offer:
@@ -472,13 +481,12 @@ class RescueService:
             except Exception:
                 pass
 
-            buyer = query_db("SELECT * FROM users WHERE id = %s", (buyer_student_id,), one=True)
+            buyer = query_db(f"SELECT * FROM users WHERE id = %s{for_update}", (buyer_student_id,), one=True)
             if not buyer:
                 raise ValueError("Buyer student account not found.")
 
             unit_price = float(offer["rescue_price"])
             total_amount = round(unit_price * quantity, 2)
-            payment_method_clean = payment_method.lower()
 
             if payment_method_clean == "wallet":
                 current_balance = float(buyer.get("wallet_balance", 0.0))
@@ -504,28 +512,33 @@ class RescueService:
             if not claimed:
                 raise ValueError("This rescue meal was just claimed by another student.")
 
-            order_num = f"RESCUE-{now.strftime('%m%d')}-{uuid.uuid4().hex[:4].upper()}"
-            collection_pin = f"{random.randint(1000, 9999)}"
-            tx_ref = f"TXN-RESCUE-{uuid.uuid4().hex[:8].upper()}"
+            order_num = f"RESCUE-{now.strftime('%m%d')}-{secrets.token_hex(2).upper()}"
+            collection_pin = f"{secrets.randbelow(9000) + 1000}"
+            tx_ref = f"TXN-RESCUE-{uuid.uuid4().hex[:10].upper()}"
             pickup_time_str = (now + datetime.timedelta(minutes=15)).strftime("%Y-%m-%d %H:%M:%S")
 
-            new_order_id = execute_db("""
-                INSERT INTO orders
-                (order_number, student_id, total_amount, discount_amount, tax_amount, final_amount,
-                 payment_method, payment_status, order_status, estimated_prep_time, pickup_time,
-                 special_instructions, is_rescue_order, rescue_offer_id, collection_pin, created_at, updated_at)
-                VALUES (%s, %s, %s, 0.00, 0.00, %s, %s, 'PAID', 'READY', 5, %s, %s, 1, %s, %s, NOW(), NOW())
-            """, (
-                order_num,
-                buyer_student_id,
-                total_amount,
-                total_amount,
-                payment_method_clean,
-                pickup_time_str,
-                f"Smart Food Rescue Deal (Original Order #{offer['original_order_id']})",
-                offer_id,
-                collection_pin,
-            ))
+            try:
+                new_order_id = execute_db("""
+                    INSERT INTO orders
+                    (order_number, student_id, total_amount, discount_amount, tax_amount, final_amount,
+                     payment_method, payment_status, order_status, estimated_prep_time, pickup_time,
+                     special_instructions, is_rescue_order, rescue_offer_id, collection_pin, created_at, updated_at)
+                    VALUES (%s, %s, %s, 0.00, 0.00, %s, %s, 'PAID', 'READY', 5, %s, %s, 1, %s, %s, NOW(), NOW())
+                """, (
+                    order_num,
+                    buyer_student_id,
+                    total_amount,
+                    total_amount,
+                    payment_method_clean,
+                    pickup_time_str,
+                    f"Smart Food Rescue Deal (Original Order #{offer['original_order_id']})",
+                    offer_id,
+                    collection_pin,
+                ))
+            except Exception as exc:
+                if "unique" in str(exc).lower() or "duplicate" in str(exc).lower():
+                    raise ValueError("You have already claimed this Food Rescue offer.")
+                raise
 
             execute_db("""
                 INSERT INTO order_items (order_id, food_id, quantity, unit_price, subtotal)

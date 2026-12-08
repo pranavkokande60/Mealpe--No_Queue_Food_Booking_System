@@ -372,10 +372,12 @@ def init_database():
         print("\n" + "=" * 70)
         print("[OK] SMART CANTEEN SETUP COMPLETE!")
         print("=" * 70)
-        print("DEMO CREDENTIALS:")
-        print("  1. Student:  student@smartcanteen.com  /  Student@123")
-        print("  2. Admin:    admin@smartcanteen.com    /  Admin@123")
-        print("  3. Staff:    staff@smartcanteen.com    /  Staff@123")
+        print("CREDENTIALS & SECURITY NOTICE:")
+        print("  Default demo passwords are disabled.")
+        print("  Assign or rotate user passwords before login via:")
+        print("    python scripts/manage_credentials.py set-password --email admin@smartcanteen.com")
+        print("    python scripts/manage_credentials.py set-password --email staff@smartcanteen.com")
+        print("    python scripts/manage_credentials.py set-password --email student@smartcanteen.com")
         print("=" * 70)
 
 if __name__ == '__main__':
