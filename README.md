@@ -71,7 +71,8 @@ MealPe leverages open-source **NVIDIA models** and **Nebius AI Studio** infrastr
   - **MySQL 8.0+** (`pymysql` / `mysql-connector-python`)
   - **SQLite 3.37+** (Zero-configuration local auto-fallback)
 - **Real-Time Communication:** REST Polling Endpoints (`/api/kitchen/live-orders`, `/api/rescue/active-offers`, `/api/notifications/unread-count`) for live food rescue popups and kitchen status sync.
-- **Security:** `bcrypt` password hashing, parameterized SQL execution, secure HTTP session cookies, RBAC route & API guards.
+- **Security:** `bcrypt` password hashing, parameterized SQL execution, session-bound CSRF protection, sliding-window rate limiting (`/auth/*`, `/api/*`), runtime-generated secret fallback, RBAC route & API guards.
+- **MLOps & Reliability:** Versioned model snapshots & rollback (`ai/saved_models/archive/`), `TTLCache` inference caching, background non-blocking retraining thread, data/prediction drift monitoring, and `ai_predictions` telemetry logging.
 - **Machine Learning & Data Science:** `scikit-learn` (`RandomForest`, `GradientBoosting`, `HistGradientBoosting`, `TruncatedSVD`, `LogisticRegression`, `LinearSVC`), `shap`, `pandas`, `numpy`, `scipy`.
 - **Natural Language Processing:** Negation-tagged word + character n-gram TF-IDF fused with `LexiconSignalTransformer` & fuzzy spelling normalization.
 - **Document Generation:** `reportlab` algorithmic PDF invoice and report engine.
@@ -83,12 +84,13 @@ MealPe leverages open-source **NVIDIA models** and **Nebius AI Studio** infrastr
 
 | AI Component | Algorithm / Technique | Key Input Features | Output & Practical Benefit |
 | :--- | :--- | :--- | :--- |
-| **Demand Forecasting** | Time-Series Benchmarked `RandomForest` / `GradientBoosting` / `HistGradientBoosting` + SHAP (`ai/demand_prediction.py`) | Causal lags (`1d, 3d, 7d`), 7d/14d rolling stats, academic `calendar_events`, advance bookings, price, category, stock | Predicts daily demand with confidence bands, SHAP explanations & kitchen prep shortfall actions |
-| **Crowd Density Classifier** | `GradientBoostingClassifier` / `RandomForestClassifier` (`ai/crowd_prediction.py`) | Observed 30-min order & table booking timestamps, table occupancy %, historical slot averages, kitchen workload | Probabilistic density (`LOW`–`VERY HIGH`), Z-score surge alerts & operational staffing actions |
-| **Contextual Food Recommender** | Hybrid Content (`TfidfVectorizer` + Cosine) + Collaborative Filtering (`TruncatedSVD` + Item-Item Cosine) + Co-occurrence (`ai/recommendation.py`) | Order frequency, ingredient similarity, co-ordered baskets, dietary pref, budget, time-of-day | Personalized picks, similar-food engine (`/api/recommendations/similar/<id>`), cold-start fallback |
-| **Aspect-Based Sentiment NLP** | Negation-Tagged `FeatureUnion` (`word` + `char_wb` TF-IDF + `LexiconSignalTransformer`) + `LogisticRegression` (`ai/feedback_analysis.py`) | Student feedback comments & star ratings with typo normalization & negation binding | Multi-aspect detection across 7 operational dimensions, declining-dish alerts & admin recommendations |
-| **Food Waste & Rescue Optimizer** | Predictive Rescue Timing + Bill-of-Materials Inventory Forecast (`ai/rescue_optimizer.py`, `services/rescue_service.py`) | Historical rescue claim conversion, crowd level, remaining service hours, BOM ingredient usage, expiry days | Staff-safety-gated rescue workflow (80% refund / 20% fee / 10% resale off), conversion & kg-saved KPIs |
-| **Kitchen Prep & Queue AI** | `GradientBoostingRegressor` + Multi-Station Queue Estimator (`ai/prep_time_prediction.py`) | Max/sum item prep complexity, portions, distinct items, active queue backlog, completed order `actual_prep_minutes` | Dynamic pickup ETAs, actual-vs-predicted calibration & congestion rebalancing advice |
+| **Demand Forecasting** | 3-fold Walk-Forward `HistGradientBoosting` / `GradientBoosting` / `RandomForest` + Quantile p10/p90 Bounds + SHAP (`ai/demand_prediction.py`) | Causal lags (`1d, 3d, 7d`), 7d/14d rolling stats, cyclical seasonality, `calendar_events`, advance bookings, price | Forecasts daily & slot-wise demand (`B`/`L`/`E`) with uncertainty bounds, anomaly alerts & SHAP prep plans |
+| **Crowd Density Classifier** | Calibrated `GradientBoostingClassifier` (`CalibratedClassifierCV`) + Brier Check (`ai/crowd_prediction.py`) | Causal 30-min order & booking history, table occupancy %, kitchen workload & `crowd_observations` audits | Calibrated probability predictions (`LOW`–`VERY HIGH`), Z-score surges & operational staffing alerts |
+| **Hybrid Food Recommender** | Debiased Content (`TfidfVectorizer`) + `TruncatedSVD` CF + MMR Diversity Re-ranking (`ai/recommendation.py`) | Orders + `recommendation_interactions` (`click`, `cart_add`), dietary pref, budget, meal context | Diverse personalized picks, similar dishes, co-ordered pairs & offline P@K / NDCG@K / Coverage@K eval |
+| **Aspect-Based Sentiment NLP** | Clause-Splitting Word+Char TF-IDF + `LexiconSignalTransformer` + `LogisticRegression`/`LinearSVC` (`ai/feedback_analysis.py`) | Negation binding, sarcasm/contrast clauses & fuzzy typo normalization across 7 aspects | Untouched 20% holdout validation, per-aspect F1, declining-dish alerts & error analysis |
+| **Food Rescue & Inventory Optimization** | Beta-Binomial Posterior (`<50` sample ML gate) + Controlled A/B Strategies + Statistical Safety Stock (`ai/rescue_optimizer.py`, `services/inventory_service.py`) | Crowd density, remaining open mins, historical rescue claim rates, BOM ingredient variance | Staff-safety-gated rescue workflow (80% refund / 20% fee / 10% off), strategy experiments & stockout alerts |
+| **Kitchen Prep & Queue AI** | `GradientBoostingRegressor` + Multi-Station Queue Estimator (`ai/prep_time_prediction.py`) | Portion complexity, active queue backlog, station load & completed `actual_prep_minutes` | Dynamic pickup ETA intervals `[low–high]`, early delay risk warnings & station balancing |
+| **Unified AI Decision Support** | Human-in-the-Loop Cross-Model Coordinator (`ai/decision_support.py`) | Synthesized Demand, Crowd, Inventory, Prep-Time, Food Rescue & Sentiment signals | Surfaces prioritized operational recommendations in `ai_decisions` for authorized Staff/Admin Approval/Rejection |
 | **Smart Conversational Bot** | Intent & Session DB Context Resolver (`ai/chatbot.py`) | Natural language student chat query + live order/crowd/recommendation state | Answers queries regarding budget dishes, personalized picks, live crowd/queue & table slots |
 
 > **Reproducible Model Evaluation:** Run `python ai/train_and_evaluate.py` to execute chronological & cross-validated benchmarks and write empirical results to `reports/model_evaluation_report.md` and `ai/saved_models/registry.json`.
@@ -120,17 +122,19 @@ smart_canteen/
 │   └── smart_canteen.db        # High-performance zero-config local SQLite database
 │
 ├── ai/
-│   ├── model_registry.py       # Versioned model artifact & empirical metrics registry (saved_models/registry.json)
-│   ├── recommendation.py       # Hybrid TF-IDF + SVD Collaborative Filtering recommender + offline @K eval
-│   ├── demand_prediction.py    # Time-series-aware demand forecaster with SHAP & kitchen prep recommendations
-│   ├── crowd_prediction.py     # Probabilistic 30-min crowd classifier + Z-score surge & peak warnings
-│   ├── prep_time_prediction.py # GradientBoosting kitchen prep-time & queue congestion estimator
-│   ├── rescue_optimizer.py     # Predictive Food Rescue timing, claim probability & surplus optimization
+│   ├── model_registry.py       # Versioned snapshots, SHA-256 dataset fingerprints & rollback (`saved_models/archive/`)
+│   ├── mlops_monitor.py        # TTLCache inference cache, Z-shift drift detection, data quality & async retrain
+│   ├── decision_support.py     # Unified AI Decision Support coordinator with staff Approve/Reject persistence
+│   ├── recommendation.py       # Debiased TF-IDF + SVD CF + MMR recommender + Coverage/Diversity eval
+│   ├── demand_prediction.py    # Walk-forward demand forecaster with p10/p90 intervals, SHAP & slot prep plans
+│   ├── crowd_prediction.py     # Calibrated 30-min crowd classifier + Brier score + `crowd_observations` audits
+│   ├── prep_time_prediction.py # GradientBoosting prep-time estimator with ETA intervals & early delay alerts
+│   ├── rescue_optimizer.py     # Beta-Binomial / ML-gated Rescue timing & controlled strategy experiments
 │   ├── waste_prediction.py     # BOM-linked spoilage risk & actual rescue recovery analyzer
-│   ├── feedback_analysis.py    # Negation-tagged word+char TF-IDF + Lexicon ABSA classifier
+│   ├── feedback_analysis.py    # Clause-splitting TF-IDF + Lexicon ABSA classifier with error analysis
 │   ├── chatbot.py              # Context-aware conversational AI assistant
-│   ├── train_and_evaluate.py   # Reproducible baseline-vs-improved evaluation pipeline
-│   ├── datasets/               # Labelled ABSA evaluation benchmark dataset
+│   ├── train_and_evaluate.py   # Reproducible model & 8-worker API latency benchmark pipeline
+│   ├── datasets/               # Labelled ABSA evaluation benchmark dataset (`138` reviews)
 │   └── synthetic_data.py       # Realistic multi-week order history bootstrap generator
 │
 ├── reports/
@@ -256,7 +260,8 @@ python ai/train_and_evaluate.py
 
 ### Verified Test Coverage:
 - **Core System Suite (`test_app.py` — 15/15 Passing):** Auth, RBAC, DB seeding, recommendations, demand/crowd/waste/NLP/chatbot, prep time, 2D seats, 80%/20% cancellation refunds, staff-verified Food Rescue purchase, PDF receipts, and APIs.
-- **Advanced AI & Security Suite (`tests/test_advanced_ai.py` — 7/7 Passing, isolated temp DB):** Time-series demand & SHAP prep plan, crowd probabilities & surge detection, TF-IDF + SVD recommendation metrics & cold-start, ABSA negation/typo handling, Food Rescue safety gate & duplicate purchase prevention, BOM raw inventory consumption & actual prep tracking, API RBAC guards (`401`/`403`), and atomic DB rollback on failed checkout.
+- **MealPe 2.0 Advanced Suite (`tests/test_advanced_ai.py` — 7/7 Passing, isolated temp DB):** Walk-forward demand & quantile intervals, calibrated crowd + `crowd_observations` + Brier score, MMR diversity + Catalog Coverage + interaction tracking, ABSA sarcasm/contrast & untouched 20% holdout error analysis, Rescue strategy experiments + inventory safety stock, ETA uncertainty + delay alerts + MLOps rollback + Decision Support approvals, and CSRF/RBAC enforcement.
+- **Reproducible Experimental & Latency Report:** Empirical baseline-vs-improved results and 8-worker latency profiling (`p50 = 115.26 ms`, `p95 = 174.73 ms`, `0.0%` errors) are recorded in `reports/model_evaluation_report.md`.
 
 ---
 
