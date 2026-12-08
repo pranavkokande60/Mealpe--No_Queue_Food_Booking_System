@@ -356,35 +356,51 @@ def inventory_manage():
     if request.method == 'POST':
         action = request.form.get('action')
 
-        if action == 'restock':
-            item_id = int(request.form.get('item_id'))
-            qty = float(request.form.get('quantity'))
-            notes = request.form.get('notes', '')
-            inventory_service.restock_item(item_id, qty, notes=notes)
-            flash('Inventory restocked successfully.', 'success')
+        try:
+            if action == 'restock':
+                item_id = int(request.form.get('item_id'))
+                qty = float(request.form.get('quantity'))
+                notes = request.form.get('notes', '')
+                cost_raw = request.form.get('cost_per_unit')
+                cost_val = float(cost_raw) if cost_raw and float(cost_raw) > 0 else None
+                inventory_service.restock_item(item_id, qty, cost_per_unit=cost_val, notes=notes)
+                flash('Inventory restocked successfully (manual confirmation recorded).', 'success')
 
-        elif action == 'log_waste':
-            item_id = int(request.form.get('item_id'))
-            qty = float(request.form.get('quantity'))
-            notes = request.form.get('notes', '')
-            inventory_service.log_usage_or_waste(item_id, 'WASTED', qty, notes=notes)
-            flash('Wastage logged and stock adjusted.', 'warning')
+            elif action == 'log_waste':
+                item_id = int(request.form.get('item_id'))
+                qty = float(request.form.get('quantity'))
+                waste_type = (request.form.get('waste_type') or 'WASTED').strip().upper()
+                if waste_type not in inventory_service.VALID_WASTE_TYPES:
+                    waste_type = 'WASTED'
+                notes = request.form.get('notes', '')
+                inventory_service.log_usage_or_waste(item_id, waste_type, qty, notes=notes)
+                flash(f'{waste_type.title()} inventory adjustment logged and stock updated.', 'warning')
 
-        elif action == 'add_item':
-            item_name = request.form.get('item_name')
-            category = request.form.get('category')
-            stock = float(request.form.get('current_stock'))
-            unit = request.form.get('unit')
-            min_th = float(request.form.get('min_threshold'))
-            max_cap = float(request.form.get('max_capacity'))
-            cost = float(request.form.get('cost_per_unit'))
-            expiry = int(request.form.get('expiry_days', 7))
+            elif action == 'add_item':
+                item_name = (request.form.get('item_name') or '').strip()
+                category = (request.form.get('category') or 'General').strip()
+                stock = float(request.form.get('current_stock'))
+                unit = (request.form.get('unit') or 'kg').strip()
+                min_th = float(request.form.get('min_threshold'))
+                max_cap = float(request.form.get('max_capacity'))
+                cost = float(request.form.get('cost_per_unit'))
+                expiry = max(1, int(request.form.get('expiry_days', 7) or 7))
+                lead_days = max(1, int(request.form.get('supplier_lead_days', 2) or 2))
 
-            execute_db("""
-                INSERT INTO inventory (item_name, category, current_stock, unit, min_threshold, max_capacity, cost_per_unit, expiry_days, status, updated_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'IN_STOCK', NOW())
-            """, (item_name, category, stock, unit, min_th, max_cap, cost, expiry))
-            flash(f"Material '{item_name}' added to inventory.", 'success')
+                if not item_name or stock < 0 or min_th < 0 or max_cap <= 0 or cost < 0:
+                    raise ValueError("Please provide valid positive material capacity, stock, and cost values.")
+
+                init_status = inventory_service._compute_basic_status(stock, min_th, max_cap)
+                execute_db("""
+                    INSERT INTO inventory (
+                        item_name, category, current_stock, unit, min_threshold, max_capacity,
+                        cost_per_unit, expiry_days, supplier_lead_days, status, updated_at
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
+                """, (item_name, category, stock, unit, min_th, max_cap, cost, expiry, lead_days, init_status))
+                flash(f"Material '{item_name}' added to inventory.", 'success')
+        except ValueError as ve:
+            flash(str(ve), 'danger')
 
         return redirect(url_for('admin.inventory_manage'))
 
@@ -393,10 +409,15 @@ def inventory_manage():
         SELECT t.*, i.item_name, i.unit
         FROM inventory_transactions t
         JOIN inventory i ON t.inventory_id = i.id
-        ORDER BY t.created_at DESC LIMIT 15
+        ORDER BY t.created_at DESC LIMIT 25
     """) or []
 
-    return render_template('admin/inventory.html', inv=inv_data, transactions=transactions)
+    return render_template(
+        'admin/inventory.html',
+        inv=inv_data,
+        waste_analytics=inv_data.get('waste_summary', {}),
+        transactions=transactions,
+    )
 
 @admin_bp.route('/orders')
 @role_required(['admin'])

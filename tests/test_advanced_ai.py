@@ -309,6 +309,228 @@ class MealPe2AdvancedTests(unittest.TestCase):
         after = float(query_db("SELECT wallet_balance FROM users WHERE id = 6", one=True)["wallet_balance"])
         self.assertAlmostEqual(before, after, places=2)
 
+    def test_08_inventory_tracking_cancellations_concurrency_and_waste(self):
+        import concurrent.futures
+
+        # Ensure a student has enough wallet balance for test orders
+        execute_db("UPDATE users SET wallet_balance = wallet_balance + 1000 WHERE id = 6")
+
+        # Pick a food item with BOM ingredients and ensure healthy starting stocks
+        bom_rows = query_db("SELECT food_id, inventory_id, quantity_per_unit FROM food_ingredient_map LIMIT 5")
+        self.assertTrue(len(bom_rows) > 0)
+        fid = int(bom_rows[0]["food_id"])
+        food_row = query_db("SELECT id, name, price, stock_quantity FROM food_items WHERE id = %s", (fid,), one=True)
+        execute_db("UPDATE food_items SET stock_quantity = GREATEST(stock_quantity, 50), is_available = 1 WHERE id = %s", (fid,))
+
+        boms_for_food = query_db("SELECT inventory_id, quantity_per_unit FROM food_ingredient_map WHERE food_id = %s", (fid,))
+        self.assertGreater(len(boms_for_food), 0)
+
+        before_stocks = {}
+        for b in boms_for_food:
+            iid = int(b["inventory_id"])
+            execute_db("UPDATE inventory SET current_stock = current_stock + 25 WHERE id = %s", (iid,))
+            row = query_db("SELECT current_stock FROM inventory WHERE id = %s", (iid,), one=True)
+            before_stocks[iid] = float(row["current_stock"])
+
+        # 1. Place order & verify exact BOM stock deduction + duplicate deduction prevention
+        order_qty = 2
+        res = order_service.place_order(
+            student_id=6,
+            cart_items=[{"id": fid, "quantity": order_qty}],
+            payment_method="wallet",
+        )
+        self.assertIn("order_id", res)
+        order_id = res["order_id"]
+        order_num = res["order_number"]
+
+        for b in boms_for_food:
+            iid = int(b["inventory_id"])
+            expected = round(before_stocks[iid] - (order_qty * float(b["quantity_per_unit"])), 3)
+            actual = round(float(query_db("SELECT current_stock FROM inventory WHERE id = %s", (iid,), one=True)["current_stock"]), 3)
+            self.assertAlmostEqual(actual, expected, places=2)
+
+        dup_count = inventory_service.consume_for_order([{"id": fid, "quantity": order_qty}], order_number=order_num)
+        self.assertEqual(dup_count, 0)
+
+        # 2. Cancel PLACED order -> BOM ingredients restored once, duplicate restore prevented
+        cancel_res = order_service.cancel_order(order_id, user_id=6, role="student", reason="Test cancellation restore")
+        self.assertTrue(cancel_res["success"])
+        for b in boms_for_food:
+            iid = int(b["inventory_id"])
+            restored_stock = round(float(query_db("SELECT current_stock FROM inventory WHERE id = %s", (iid,), one=True)["current_stock"]), 3)
+            self.assertAlmostEqual(restored_stock, round(before_stocks[iid], 3), places=2)
+
+        dup_restore = inventory_service.restore_for_order([{"food_id": fid, "quantity": order_qty}], order_number=order_num)
+        self.assertEqual(dup_restore, 0)
+
+        # 3. Concurrent inventory deductions and restocks preserve exact stock consistency
+        target_iid = int(boms_for_food[0]["inventory_id"])
+        per_unit = float(boms_for_food[0]["quantity_per_unit"])
+        start_concurrent = float(query_db("SELECT current_stock FROM inventory WHERE id = %s", (target_iid,), one=True)["current_stock"])
+
+        def _worker(idx):
+            with self.app.app_context():
+                if idx % 2 == 0:
+                    inventory_service.restock_item(target_iid, 3.0, notes=f"Concurrent restock {idx}", reference_key=f"CONC_RESTOCK:{idx}")
+                    return 3.0
+                else:
+                    # Only deduct against ingredients mapped to fid; compute net impact on target_iid
+                    inventory_service.consume_for_order([{"id": fid, "quantity": 1}], order_number=f"CONC_ORD_{idx}")
+                    return -per_unit
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+            deltas = list(pool.map(_worker, range(6)))
+
+        end_concurrent = float(query_db("SELECT current_stock FROM inventory WHERE id = %s", (target_iid,), one=True)["current_stock"])
+        self.assertAlmostEqual(end_concurrent, round(start_concurrent + sum(deltas), 3), places=2)
+
+        # 4. Waste management (EXPIRED / UNUSED / WASTED), validation guards & consistency checks
+        with self.assertRaises(ValueError):
+            inventory_service.log_usage_or_waste(target_iid, "INVALID_TYPE", 1.0)
+        with self.assertRaises(ValueError):
+            inventory_service.restock_item(target_iid, -5.0)
+
+        inventory_service.log_usage_or_waste(target_iid, "EXPIRED", 1.5, notes="Expired milk batch test")
+        inventory_service.log_usage_or_waste(target_iid, "UNUSED", 1.0, notes="Unused end of day test")
+        inventory_service.log_usage_or_waste(target_iid, "WASTED", 0.5, notes="Spilled during prep test")
+
+        waste_analytics = inventory_service.get_waste_analytics()
+        self.assertGreaterEqual(waste_analytics["by_type"]["EXPIRED"]["qty"], 1.5)
+        self.assertGreaterEqual(waste_analytics["by_type"]["UNUSED"]["qty"], 1.0)
+        self.assertGreaterEqual(waste_analytics["by_type"]["WASTED"]["qty"], 0.5)
+        self.assertTrue(len(waste_analytics["frequently_wasted_materials"]) > 0)
+        self.assertTrue(len(waste_analytics["trend"]["dates"]) > 0)
+
+        insights = inventory_service.get_all_inventory_with_ai_insights()
+        self.assertIn("waste_summary", insights)
+        self.assertIn("inconsistencies", insights)
+        self.assertIn("expiring_soon_count", insights)
+        sample_item = insights["items"][0]
+        for key in ("actual_sales_used", "actual_daily_rate", "forecast_lead_usage", "stockout_risk", "expiry_alert_level", "days_until_expiry", "waste_rate_pct"):
+            self.assertIn(key, sample_item)
+
+        # 5. Admin /admin/inventory GET & POST (log_waste EXPIRED) routes
+        with self.client.session_transaction() as sess:
+            sess["user_id"] = 1
+            sess["user_role"] = "admin"
+        page = self.client.get("/admin/inventory")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"Ingredient Wastage Trends", page.data)
+
+        post_res = self.client.post(
+            "/admin/inventory",
+            data={"action": "log_waste", "item_id": target_iid, "waste_type": "EXPIRED", "quantity": "0.5", "notes": "Route expired check"},
+        )
+        self.assertEqual(post_res.status_code, 302)
+
+    def test_09_prep_time_stations_chronological_validation_and_kds(self):
+        # 1. Before any real actual_prep_minutes exist on isolated DB, engine honestly flags insufficient observed data
+        baseline_clean = prep_time_predictor.train_model()
+        if baseline_clean["dataset_info"]["observed_completed_orders"] < 10:
+            self.assertFalse(baseline_clean["observed_validation"]["supported"])
+            est_cold = prep_time_predictor.estimate_prep_and_queue([{"id": 1, "quantity": 1}])
+            self.assertFalse(est_cold["delay_probability_supported"])
+            self.assertIsNone(est_cold["delay_probability"])
+            self.assertIn("expected_completion_time_str", est_cold)
+            self.assertIn("pickup_time_str", est_cold)
+
+        # 2. Populate 24 chronological completed lifecycle orders with real actual_prep_minutes & test chronological validation
+        foods = query_db("SELECT id, prep_time_minutes FROM food_items ORDER BY id ASC LIMIT 6")
+        self.assertGreaterEqual(len(foods), 3)
+        base_dt = datetime.datetime.now() - datetime.timedelta(days=5)
+
+        for i in range(24):
+            f_row = foods[i % len(foods)]
+            fid = int(f_row["id"])
+            qty = 1 + (i % 3)
+            prio = "HIGH" if i % 5 == 0 else "NORMAL"
+            peak_offset = 4.0 if (i % 4 == 1) else 0.5
+            act_mins = round(max(3.0, float(f_row["prep_time_minutes"]) + (qty - 1) * 1.4 + peak_offset - (1.2 if prio == "HIGH" else 0.0)), 2)
+            created_dt = base_dt + datetime.timedelta(hours=i * 3)
+            ready_dt = created_dt + datetime.timedelta(minutes=act_mins)
+            oid = execute_db("""
+                INSERT INTO orders (
+                    order_number, student_id, total_amount, discount_amount, tax_amount, final_amount,
+                    payment_method, payment_status, order_status, estimated_prep_time, pickup_time,
+                    order_priority, preparing_at, ready_at, completed_at, actual_prep_minutes, created_at, updated_at
+                ) VALUES (%s, %s, %s, 0, 5, %s, 'upi', 'PAID', 'COMPLETED', %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """, (
+                f"ORD-PREP-{i:03d}", 6, 100.0, 105.0,
+                int(round(act_mins)) - 1, ready_dt.strftime("%Y-%m-%d %H:%M:%S"), prio,
+                created_dt.strftime("%Y-%m-%d %H:%M:%S"), ready_dt.strftime("%Y-%m-%d %H:%M:%S"),
+                ready_dt.strftime("%Y-%m-%d %H:%M:%S"), act_mins,
+                created_dt.strftime("%Y-%m-%d %H:%M:%S"), ready_dt.strftime("%Y-%m-%d %H:%M:%S"),
+            ))
+            execute_db(
+                "INSERT INTO order_items (order_id, food_id, quantity, unit_price, subtotal) VALUES (%s, %s, %s, 100, %s)",
+                (oid, fid, qty, 100.0 * qty),
+            )
+
+        trained = prep_time_predictor.train_model()
+        obs_val = trained["observed_validation"]
+        self.assertTrue(obs_val["supported"])
+        self.assertGreaterEqual(obs_val["observed_count"], 24)
+        self.assertEqual(obs_val["train_rows"] + obs_val["test_rows"], obs_val["observed_count"])
+        self.assertGreaterEqual(obs_val["rmse"], obs_val["mae"])
+
+        est_live = prep_time_predictor.estimate_prep_and_queue([{"id": foods[0]["id"], "quantity": 2}], priority="EXPRESS")
+        self.assertTrue(est_live["delay_probability_supported"])
+        self.assertIsNotNone(est_live["delay_probability"])
+        self.assertGreaterEqual(est_live["delay_probability"], 0.0)
+        self.assertLessEqual(est_live["delay_probability"], 1.0)
+        self.assertGreater(est_live["pickup_time"], est_live["expected_completion_time"])
+        self.assertEqual(est_live["order_priority"], "EXPRESS")
+
+        # 3. Create overloaded kitchen station & aged DELAYED order and verify KDS / queue intelligence
+        main_dish = query_db("""
+            SELECT fi.id FROM food_items fi
+            JOIN food_categories fc ON fi.category_id = fc.id
+            WHERE fc.name = 'Main Course' LIMIT 1
+        """, one=True) or foods[0]
+        delayed_dt = datetime.datetime.now() - datetime.timedelta(minutes=25)
+        delayed_oid = execute_db("""
+            INSERT INTO orders (
+                order_number, student_id, total_amount, discount_amount, tax_amount, final_amount,
+                payment_method, payment_status, order_status, estimated_prep_time, pickup_time,
+                order_priority, preparing_at, created_at, updated_at
+            ) VALUES (%s, %s, %s, 0, 5, %s, 'upi', 'PAID', 'PREPARING', %s, %s, 'NORMAL', %s, %s, %s)
+        """, (
+            "ORD-DELAY-999", 6, 150.0, 155.0, 8,
+            (delayed_dt + datetime.timedelta(minutes=9)).strftime("%Y-%m-%d %H:%M:%S"),
+            delayed_dt.strftime("%Y-%m-%d %H:%M:%S"),
+            delayed_dt.strftime("%Y-%m-%d %H:%M:%S"),
+            delayed_dt.strftime("%Y-%m-%d %H:%M:%S"),
+        ))
+        execute_db(
+            "INSERT INTO order_items (order_id, food_id, quantity, unit_price, subtotal) VALUES (%s, %s, %s, 50, 450)",
+            (delayed_oid, int(main_dish["id"]), 9),
+        )
+
+        q_status = prep_time_predictor.get_queue_status_and_recommendations()
+        self.assertIn("Hot Kitchen & Mains", q_status["overloaded_stations"])
+        self.assertGreaterEqual(len(q_status["bottlenecks"]), 1)
+        self.assertGreaterEqual(q_status["delayed_orders_count"], 1)
+        self.assertGreaterEqual(len(q_status["priority_queue"]), 1)
+        self.assertEqual(q_status["priority_queue"][0]["delay_status"], "DELAYED")
+        self.assertIsNotNone(q_status["actual_vs_predicted_mae"])
+        self.assertIsNotNone(q_status["actual_vs_predicted_rmse"])
+        self.assertIsNotNone(q_status["demand_crowd_sync"]["crowd_level"])
+
+        # 4. KDS route rendering & manual priority toggle
+        with self.client.session_transaction() as sess:
+            sess["user_id"] = 1
+            sess["user_role"] = "admin"
+        kds_res = self.client.get("/staff/dashboard")
+        self.assertEqual(kds_res.status_code, 200)
+        self.assertIn(b"Station Workload &amp; Bottleneck Monitor", kds_res.data)
+        self.assertIn(b"DELAYED", kds_res.data)
+        self.assertIn(b"Pred vs Actual:", kds_res.data)
+
+        prio_res = self.client.post(f"/staff/toggle-priority/{delayed_oid}")
+        self.assertEqual(prio_res.status_code, 302)
+        updated_prio = query_db("SELECT order_priority FROM orders WHERE id = %s", (delayed_oid,), one=True)["order_priority"]
+        self.assertEqual(updated_prio, "HIGH")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

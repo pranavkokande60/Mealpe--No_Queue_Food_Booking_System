@@ -3,6 +3,7 @@ import uuid
 from typing import Dict, Any, List
 from database.db import query_db, execute_db, db_transaction
 from config import Config
+from services.inventory_service import inventory_service
 
 
 class OrderService:
@@ -11,10 +12,10 @@ class OrderService:
     Actual Prep Duration Tracking, and Circular Cancellation Refunds.
     """
 
-    def calculate_smart_prep_time(self, item_specs: List[Any]) -> Dict[str, Any]:
+    def calculate_smart_prep_time(self, item_specs: List[Any], priority: str = "NORMAL") -> Dict[str, Any]:
         """Delegates prep & queue wait estimation to AI PrepTimePredictionEngine."""
         from ai.prep_time_prediction import prep_time_predictor
-        return prep_time_predictor.estimate_prep_and_queue(item_specs)
+        return prep_time_predictor.estimate_prep_and_queue(item_specs, priority=priority)
 
     def place_order(
         self,
@@ -23,6 +24,7 @@ class OrderService:
         payment_method: str = "cash_on_pickup",
         coupon_code: str = None,
         special_instructions: str = None,
+        order_priority: str = "NORMAL",
     ) -> Dict[str, Any]:
         """
         Places an order inside an atomic database transaction:
@@ -31,8 +33,6 @@ class OrderService:
         """
         if not cart_items:
             raise ValueError("Cart is empty.")
-
-        from services.inventory_service import inventory_service
 
         with db_transaction():
             subtotal = 0.0
@@ -71,7 +71,11 @@ class OrderService:
             tax_amount = round((subtotal - discount_amount) * Config.TAX_RATE, 2)
             final_amount = round(subtotal - discount_amount + tax_amount, 2)
 
-            prep_calc = self.calculate_smart_prep_time(cart_items)
+            norm_priority = str(order_priority or "NORMAL").strip().upper()
+            if norm_priority not in ("NORMAL", "HIGH", "EXPRESS"):
+                norm_priority = "NORMAL"
+
+            prep_calc = self.calculate_smart_prep_time(cart_items, priority=norm_priority)
             order_num = f"ORD-{datetime.datetime.now().strftime('%m%d')}-{random_str(4).upper()}"
             payment_method_clean = payment_method.lower()
 
@@ -90,13 +94,13 @@ class OrderService:
                 INSERT INTO orders (
                     order_number, student_id, total_amount, discount_amount, tax_amount,
                     final_amount, payment_method, payment_status, order_status,
-                    estimated_prep_time, pickup_time, special_instructions, created_at, updated_at
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), NOW())
+                    estimated_prep_time, pickup_time, special_instructions, order_priority, created_at, updated_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), NOW())
             """, (
                 order_num, student_id, round(subtotal, 2), round(discount_amount, 2), tax_amount,
                 final_amount, payment_method_clean, payment_status, "PLACED",
                 prep_calc["prep_minutes"], prep_calc["pickup_time"].strftime("%Y-%m-%d %H:%M:%S"),
-                special_instructions,
+                special_instructions, norm_priority,
             ))
 
             for item in resolved_items:
@@ -174,7 +178,11 @@ class OrderService:
                     actual_mins = None
                 execute_db("""
                     UPDATE orders
-                    SET order_status = %s, ready_at = NOW(), actual_prep_minutes = COALESCE(%s, actual_prep_minutes), updated_at = NOW()
+                    SET order_status = %s,
+                        preparing_at = COALESCE(preparing_at, NOW()),
+                        ready_at = NOW(),
+                        actual_prep_minutes = COALESCE(%s, actual_prep_minutes),
+                        updated_at = NOW()
                     WHERE id = %s
                 """, (new_status, actual_mins, order_id))
             elif new_status == "COMPLETED":
@@ -274,6 +282,7 @@ class OrderService:
                             total_orders = CASE WHEN total_orders >= %s THEN total_orders - %s ELSE 0 END
                         WHERE id = %s
                     """, (qty, qty, qty, fid))
+                inventory_service.restore_for_order(order_items, order_number=order["order_number"])
 
             if is_paid:
                 # Guard against double refund using order_status != 'CANCELLED' condition

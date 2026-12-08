@@ -31,10 +31,14 @@ def dashboard():
     for o in orders:
         o['items_list'] = o['items_raw'].split('||') if o['items_raw'] else []
 
+    # Enrich KDS orders with station mapping, pred vs actual/elapsed prep, delay alerts & prioritization
+    orders = prep_time_predictor.enrich_kds_orders(orders)
+
     # Status counts for kitchen scoreboard
     placed_count = sum(1 for o in orders if o['order_status'] == 'PLACED')
     prep_count = sum(1 for o in orders if o['order_status'] in ['ACCEPTED', 'PREPARING'])
     ready_count = sum(1 for o in orders if o['order_status'] == 'READY')
+    delayed_count = sum(1 for o in orders if o.get('delay_status') == 'DELAYED')
 
     # Pending staff food-safety verification & published rescue offers
     pending_safety_offers = rescue_service.get_pending_safety_offers()
@@ -51,6 +55,7 @@ def dashboard():
         placed_count=placed_count,
         prep_count=prep_count,
         ready_count=ready_count,
+        delayed_count=delayed_count,
         pending_safety_offers=pending_safety_offers,
         active_rescue_offers=active_rescue_offers,
         queue_status=queue_status,
@@ -117,6 +122,20 @@ def update_status(order_id, new_status):
     if request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
         return jsonify({"success": True, "order_id": order_id, "new_status": new_status.upper()})
 
+    return redirect(url_for('staff.dashboard'))
+
+
+@staff_bp.route('/toggle-priority/<int:order_id>', methods=['POST'])
+@role_required(['staff', 'admin'])
+def toggle_priority(order_id):
+    row = query_db("SELECT id, order_number, order_priority FROM orders WHERE id = %s", (order_id,), one=True)
+    if not row:
+        flash(f"Order #{order_id} not found.", 'danger')
+    else:
+        curr = str(row.get('order_priority') or 'NORMAL').upper()
+        next_prio = 'NORMAL' if curr in ('HIGH', 'EXPRESS') else 'HIGH'
+        execute_db("UPDATE orders SET order_priority = %s, updated_at = NOW() WHERE id = %s", (next_prio, order_id))
+        flash(f"Order #{row['order_number']} priority set to {next_prio}.", 'info')
     return redirect(url_for('staff.dashboard'))
 
 @staff_bp.route('/daily-demand')

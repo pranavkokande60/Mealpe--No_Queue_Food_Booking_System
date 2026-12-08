@@ -34,12 +34,17 @@
       <span class="badge bg-success rounded-pill px-3 py-2 fs-6">
         Ready: <b>{{ ready_count }}</b>
       </span>
+      {% if delayed_count and delayed_count > 0 %}
+        <span class="badge bg-dark text-warning border border-warning rounded-pill px-3 py-2 fs-6">
+          <i class="fa-solid fa-triangle-exclamation me-1"></i> Delayed: <b>{{ delayed_count }}</b>
+        </span>
+      {% endif %}
     </div>
   </div>
 
   <!-- Advisory Workload & Staffing Guidance (Read-only, preserves manual staff scheduling) -->
   {% if queue_status.recommendation or (staffing_advisory and staffing_advisory.recommendations) %}
-    <div class="card border-0 shadow-sm rounded-4 p-3 bg-white mb-4" style="border-left: 5px solid #0ea5e9 !important;">
+    <div class="card border-0 shadow-sm rounded-4 p-3 bg-white mb-3" style="border-left: 5px solid #0ea5e9 !important;">
       <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
         <div class="small">
           <span class="badge bg-info text-dark me-1">Advisory Kitchen & Staffing Guidance</span>
@@ -54,6 +59,82 @@
       </div>
     </div>
   {% endif %}
+
+  <!-- Station Workload, Bottlenecks, Demand/Crowd Sync & Recommended Priority Queue -->
+  <div class="row g-3 mb-4">
+    <div class="col-lg-7">
+      <div class="card border-0 shadow-sm rounded-4 p-3 bg-white h-100">
+        <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+          <h6 class="fw-bold mb-0"><i class="fa-solid fa-kitchen-set text-danger me-1"></i> Station Workload &amp; Bottleneck Monitor</h6>
+          {% if queue_status.actual_vs_predicted_mae is not none %}
+            <span class="badge bg-light text-dark border small">Observed Prep Error: MAE {{ queue_status.actual_vs_predicted_mae }}m | RMSE {{ queue_status.actual_vs_predicted_rmse }}m ({{ queue_status.calibrated_samples }} logs)</span>
+          {% else %}
+            <span class="badge bg-light text-muted border small">Awaiting live completed orders for prep MAE/RMSE</span>
+          {% endif %}
+        </div>
+        <div class="row g-2 mb-2">
+          {% for st in queue_status.station_workloads or [] %}
+            <div class="col-md-4">
+              <div class="p-2 rounded-3 border bg-light h-100">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                  <span class="fw-bold small">{{ st.station }}</span>
+                  <span class="badge bg-{{ st.badge_class }} rounded-pill" style="font-size: 0.68rem;">{{ st.status }}</span>
+                </div>
+                <div class="small text-muted">{{ st.active_orders_count }} orders • {{ st.active_portions }}/{{ st.capacity_portions }} portions ({{ st.utilization_pct }}%)</div>
+                <div class="progress mt-1" style="height: 5px;">
+                  <div class="progress-bar bg-{{ st.badge_class }}" style="width: {{ [st.utilization_pct, 100]|min }}%;"></div>
+                </div>
+                {% if st.top_dish %}
+                  <div class="text-muted mt-1" style="font-size: 0.7rem;">Top item: <b>{{ st.top_dish }}</b> ({{ st.top_dish_qty }}x)</div>
+                {% endif %}
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+        {% if queue_status.bottlenecks or (queue_status.demand_crowd_sync and queue_status.demand_crowd_sync.top_predicted_dishes) %}
+          <div class="d-flex flex-wrap gap-2 align-items-center small pt-1 border-top">
+            {% for bn in queue_status.bottlenecks or [] %}
+              <span class="badge bg-danger-subtle text-danger border border-danger-subtle">{{ bn.recommendation }}</span>
+            {% endfor %}
+            {% if queue_status.demand_crowd_sync and queue_status.demand_crowd_sync.top_predicted_dishes %}
+              <span class="text-muted">Demand Forecast Surge:
+                {% for td in queue_status.demand_crowd_sync.top_predicted_dishes %}
+                  <b>{{ td.food_name }}</b> ({{ td.predicted_demand }}){% if not loop.last %}, {% endif %}
+                {% endfor %}
+              </span>
+            {% endif %}
+          </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="col-lg-5">
+      <div class="card border-0 shadow-sm rounded-4 p-3 bg-white h-100">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <h6 class="fw-bold mb-0"><i class="fa-solid fa-list-ol text-primary me-1"></i> Recommended Order Priority &amp; Delay Alerts</h6>
+          <span class="badge bg-light text-dark border small">{{ queue_status.active_orders_count }} Active</span>
+        </div>
+        {% if queue_status.priority_queue %}
+          <div class="d-flex flex-column gap-1" style="max-height: 145px; overflow-y: auto;">
+            {% for pq in queue_status.priority_queue %}
+              <div class="d-flex justify-content-between align-items-center px-2 py-1 rounded-3 bg-light small">
+                <div>
+                  <span class="badge bg-dark me-1">#{{ pq.recommended_rank }}</span>
+                  <b>#{{ pq.order_number }}</b>
+                  <span class="text-muted">({{ pq.actual_elapsed_mins }}m / {{ pq.predicted_prep_mins }}m • Pickup {{ pq.estimated_pickup_str }})</span>
+                </div>
+                <span class="badge {% if pq.delay_status == 'DELAYED' %}bg-danger{% elif pq.delay_status == 'AT_RISK' %}bg-warning text-dark{% elif pq.order_priority in ['EXPRESS', 'HIGH'] %}bg-info text-dark{% else %}bg-secondary{% endif %} rounded-pill">
+                  {% if pq.delay_status == 'DELAYED' %}DELAYED{% elif pq.delay_status == 'AT_RISK' %}AT RISK{% else %}{{ pq.order_priority }}{% endif %}
+                </span>
+              </div>
+            {% endfor %}
+          </div>
+        {% else %}
+          <div class="text-muted small">No active cooking tickets in priority queue.</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
 
   <!-- Staff Food Safety Confirmation Gate for Food Rescue Offers -->
   {% if pending_safety_offers %}
@@ -135,24 +216,47 @@
         <div class="col-xl-4 col-md-6">
           <div class="kds-card {{ o.order_status|lower }}">
             
-            <div class="d-flex justify-content-between align-items-center mb-2">
+            <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-1">
               <div>
+                <span class="badge bg-dark text-white rounded-pill me-1">#{{ o.recommended_rank }}</span>
                 <span class="fw-bold fs-5 text-dark">#{{ o.order_number }}</span>
+                {% if o.order_priority in ['HIGH', 'EXPRESS'] %}
+                  <span class="badge bg-info text-dark rounded-pill px-2 py-1 small fw-bold ms-1">{{ o.order_priority }}</span>
+                {% endif %}
                 {% if o.is_rescue_order %}
                   <span class="badge bg-warning text-dark rounded-pill px-2 py-1 small fw-bold ms-1">
                     ⚡ RESCUE MEAL
                   </span>
                 {% endif %}
               </div>
-              <span class="badge {% if o.order_status == 'READY' %}bg-success{% elif o.order_status == 'PREPARING' %}bg-danger{% elif o.order_status == 'ACCEPTED' %}bg-warning text-dark{% else %}bg-primary{% endif %} rounded-pill px-3 py-1 text-uppercase">
-                {{ o.order_status }}
-              </span>
+              <div class="d-flex gap-1 align-items-center">
+                {% if o.delay_status == 'DELAYED' %}
+                  <span class="badge bg-danger rounded-pill px-2 py-1">DELAYED +{{ o.delay_overrun_mins }}m</span>
+                {% elif o.delay_status == 'AT_RISK' %}
+                  <span class="badge bg-warning text-dark rounded-pill px-2 py-1">AT RISK</span>
+                {% endif %}
+                <span class="badge {% if o.order_status == 'READY' %}bg-success{% elif o.order_status == 'PREPARING' %}bg-danger{% elif o.order_status == 'ACCEPTED' %}bg-warning text-dark{% else %}bg-primary{% endif %} rounded-pill px-3 py-1 text-uppercase">
+                  {{ o.order_status }}
+                </span>
+              </div>
             </div>
 
             <div class="text-muted small mb-2">
               <i class="fa-regular fa-user me-1"></i> <b>{{ o.student_name }}</b> ({{ o.student_phone or 'No phone' }})
               <br>
-              <i class="fa-regular fa-clock me-1"></i> Ordered at {{ o.created_at|date_format('%I:%M %p') }}
+              <i class="fa-regular fa-clock me-1"></i> Ordered at {{ o.created_at|date_format('%I:%M %p') }} •
+              <span class="fw-semibold text-dark">Pickup ETA: {{ o.estimated_pickup_str }}</span>
+              <div class="mt-1 p-2 rounded-3 bg-light border d-flex justify-content-between flex-wrap gap-1" style="font-size: 0.76rem;">
+                <span><b>Pred vs Actual:</b> {{ o.predicted_prep_mins }}m pred /
+                  {% if o.actual_recorded_prep_mins is not none %}
+                    <b class="text-success">{{ o.actual_recorded_prep_mins }}m actual</b>
+                  {% else %}
+                    <b class="{% if o.delay_status == 'DELAYED' %}text-danger{% else %}text-primary{% endif %}">{{ o.actual_elapsed_mins }}m elapsed</b>
+                  {% endif %}
+                </span>
+                <span><b>Est. Done:</b> {{ o.expected_completion_str }}</span>
+                <span><b>Station:</b> {{ o.station_names|join(', ') }} ({{ o.complexity_level }})</span>
+              </div>
               {% if o.is_rescue_order and o.collection_pin %}
                 <div class="bg-warning-subtle text-dark p-2 rounded-3 mt-2 border border-warning">
                   <i class="fa-solid fa-key text-warning me-1"></i> Handover Collection PIN: <b class="fs-6 text-danger">{{ o.collection_pin }}</b>
@@ -180,19 +284,19 @@
             <!-- Action Buttons for Status Transitions -->
             <div class="d-flex flex-wrap gap-2">
               {% if o.order_status == 'PLACED' %}
-                <form action="{{ url_for('staff.update_status', order_id=o.id, new_status='ACCEPTED') }}" method="POST" class="w-100">
+                <form action="{{ url_for('staff.update_status', order_id=o.id, new_status='ACCEPTED') }}" method="POST" class="flex-grow-1">
                   <button type="submit" class="btn btn-warning w-100 fw-bold rounded-pill btn-sm py-2">
                     <i class="fa-solid fa-check me-1"></i> Accept Order
                   </button>
                 </form>
               {% elif o.order_status == 'ACCEPTED' %}
-                <form action="{{ url_for('staff.update_status', order_id=o.id, new_status='PREPARING') }}" method="POST" class="w-100">
+                <form action="{{ url_for('staff.update_status', order_id=o.id, new_status='PREPARING') }}" method="POST" class="flex-grow-1">
                   <button type="submit" class="btn btn-danger w-100 fw-bold rounded-pill btn-sm py-2">
                     <i class="fa-solid fa-fire-burner me-1"></i> Start Cooking
                   </button>
                 </form>
               {% elif o.order_status == 'PREPARING' %}
-                <form action="{{ url_for('staff.update_status', order_id=o.id, new_status='READY') }}" method="POST" class="w-100">
+                <form action="{{ url_for('staff.update_status', order_id=o.id, new_status='READY') }}" method="POST" class="flex-grow-1">
                   <button type="submit" class="btn btn-success w-100 fw-bold rounded-pill btn-sm py-2">
                     <i class="fa-solid fa-bell-concierge me-1"></i> Mark as Ready for Pickup
                   </button>
@@ -201,6 +305,13 @@
                 <form action="{{ url_for('staff.update_status', order_id=o.id, new_status='COMPLETED') }}" method="POST" class="w-100">
                   <button type="submit" class="btn btn-dark w-100 fw-bold rounded-pill btn-sm py-2">
                     <i class="fa-solid fa-box-check me-1"></i> Handover & Complete
+                  </button>
+                </form>
+              {% endif %}
+              {% if o.order_status in ['PLACED', 'ACCEPTED', 'PREPARING'] %}
+                <form action="{{ url_for('staff.toggle_priority', order_id=o.id) }}" method="POST">
+                  <button type="submit" class="btn btn-outline-info rounded-pill btn-sm py-2 px-3 fw-semibold" title="Toggle ticket priority">
+                    {% if o.order_priority in ['HIGH', 'EXPRESS'] %}Normal{% else %}Prioritize{% endif %}
                   </button>
                 </form>
               {% endif %}

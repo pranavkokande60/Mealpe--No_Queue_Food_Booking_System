@@ -195,19 +195,17 @@ def _seed_smart_reference_data(conn, backend):
                     except Exception:
                         pass
 
-            # Diversify supplier_lead_days if all rows share a single uniform default
-            cur.execute("SELECT COUNT(DISTINCT COALESCE(supplier_lead_days, 2)) FROM inventory")
-            distinct_leads = cur.fetchone()[0]
-            if distinct_leads <= 1:
-                cur.execute("SELECT id, item_name FROM inventory")
-                for iid, iname in cur.fetchall():
-                    il = iname.lower()
-                    if any(k in il for k in ("milk", "pav", "bread", "paneer", "lemon", "mint")):
-                        ld = 1
-                    elif any(k in il for k in ("rice", "oil", "coffee", "tea", "poha", "dessert", "sugar", "flour")):
-                        ld = 4
-                    else:
-                        ld = 2
+            # Diversify supplier_lead_days for perishable (1d) & dry pantry (4d) items still at default 2
+            cur.execute("SELECT id, item_name, COALESCE(supplier_lead_days, 2) FROM inventory")
+            for iid, iname, cur_ld in cur.fetchall():
+                il = iname.lower()
+                if any(k in il for k in ("milk", "pav", "bread", "paneer", "lemon", "mint")):
+                    ld = 1
+                elif any(k in il for k in ("rice", "oil", "coffee", "tea", "poha", "dessert", "sugar", "flour")):
+                    ld = 4
+                else:
+                    ld = 2
+                if int(cur_ld) == 2 and ld != 2:
                     cur.execute(f"UPDATE inventory SET supplier_lead_days = {ph} WHERE id = {ph}", (ld, iid))
 
         # 3. Seed missing food_ingredient_map entries per unmapped dish
@@ -447,6 +445,7 @@ def _migrate_database_schema(conn, backend, cache_key=None):
                     ("ready_at", "TEXT"),
                     ("completed_at", "TEXT"),
                     ("actual_prep_minutes", "REAL"),
+                    ("order_priority", "TEXT DEFAULT 'NORMAL'"),
                 ],
                 "food_rescue_offers": [
                     ("safety_verified", "INTEGER DEFAULT 1"),
@@ -467,6 +466,9 @@ def _migrate_database_schema(conn, backend, cache_key=None):
                 ],
                 "feedback": [
                     ("aspects_detected_json", "TEXT"),
+                ],
+                "inventory_transactions": [
+                    ("reference_key", "TEXT"),
                 ],
             }
             for tbl, cols in table_alterations.items():
@@ -523,6 +525,7 @@ def _migrate_database_schema(conn, backend, cache_key=None):
                 "CREATE INDEX IF NOT EXISTS idx_crowd_obs_at ON crowd_observations(observed_at)",
                 "CREATE INDEX IF NOT EXISTS idx_rec_int_user_food ON recommendation_interactions(student_id, food_id)",
                 "CREATE INDEX IF NOT EXISTS idx_ai_dec_status ON ai_decisions(status)",
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_inv_tx_ref ON inventory_transactions(inventory_id, reference_key) WHERE reference_key IS NOT NULL",
             ]:
                 try:
                     conn.execute(idx_sql)
@@ -623,6 +626,7 @@ def _migrate_database_schema(conn, backend, cache_key=None):
                 ALTER TABLE orders ADD COLUMN IF NOT EXISTS ready_at TIMESTAMP;
                 ALTER TABLE orders ADD COLUMN IF NOT EXISTS completed_at TIMESTAMP;
                 ALTER TABLE orders ADD COLUMN IF NOT EXISTS actual_prep_minutes REAL;
+                ALTER TABLE orders ADD COLUMN IF NOT EXISTS order_priority VARCHAR(20) DEFAULT 'NORMAL';
                 ALTER TABLE food_rescue_offers ADD COLUMN IF NOT EXISTS safety_verified INT DEFAULT 1;
                 ALTER TABLE food_rescue_offers ADD COLUMN IF NOT EXISTS safety_verified_by INT;
                 ALTER TABLE food_rescue_offers ADD COLUMN IF NOT EXISTS safety_verified_at TIMESTAMP;
@@ -631,6 +635,7 @@ def _migrate_database_schema(conn, backend, cache_key=None):
                 ALTER TABLE food_rescue_offers ADD COLUMN IF NOT EXISTS recommended_window_minutes INT DEFAULT 45;
                 ALTER TABLE food_rescue_offers ADD COLUMN IF NOT EXISTS strategy_variant VARCHAR(40) DEFAULT 'adaptive_bayesian';
                 ALTER TABLE inventory ADD COLUMN IF NOT EXISTS supplier_lead_days INT DEFAULT 2;
+                ALTER TABLE inventory_transactions ADD COLUMN IF NOT EXISTS reference_key VARCHAR(120);
                 ALTER TABLE ai_predictions ADD COLUMN IF NOT EXISTS model_version VARCHAR(32) DEFAULT '2.0';
                 ALTER TABLE ai_predictions ADD COLUMN IF NOT EXISTS confidence REAL DEFAULT 0.8;
                 ALTER TABLE ai_predictions ADD COLUMN IF NOT EXISTS latency_ms REAL DEFAULT 0.0;
@@ -640,6 +645,7 @@ def _migrate_database_schema(conn, backend, cache_key=None):
                 CREATE INDEX IF NOT EXISTS idx_crowd_obs_at_pg ON crowd_observations(observed_at);
                 CREATE INDEX IF NOT EXISTS idx_rec_int_uf_pg ON recommendation_interactions(student_id, food_id);
                 CREATE INDEX IF NOT EXISTS idx_ai_dec_status_pg ON ai_decisions(status);
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_inv_tx_ref_pg ON inventory_transactions(inventory_id, reference_key) WHERE reference_key IS NOT NULL;
             """)
             conn.commit()
             _seed_smart_reference_data(conn, backend)

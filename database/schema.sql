@@ -77,6 +77,7 @@ CREATE TABLE IF NOT EXISTS orders (
     ready_at DATETIME NULL,
     completed_at DATETIME NULL,
     actual_prep_minutes DECIMAL(6,2) NULL,
+    order_priority VARCHAR(20) DEFAULT 'NORMAL',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE
@@ -130,6 +131,7 @@ CREATE TABLE IF NOT EXISTS inventory_transactions (
     inventory_id INT NOT NULL,
     transaction_type VARCHAR(20) NOT NULL,
     quantity DECIMAL(10,2) NOT NULL,
+    reference_key VARCHAR(120) NULL,
     notes TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (inventory_id) REFERENCES inventory(id) ON DELETE CASCADE
