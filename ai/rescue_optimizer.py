@@ -343,7 +343,14 @@ class RescueOptimizationEngine:
         """
         now_dt = now or datetime.datetime.now()
         today = now_dt.date()
-        today_preds = demand_predictor.predict_daily_demand(today)
+        try:
+            today_preds = demand_predictor.predict_daily_demand(today) or []
+        except Exception:
+            food_rows = query_db("SELECT id, name, stock_quantity FROM food_items WHERE is_available = 1") or []
+            today_preds = [
+                {"food_id": f["id"], "food_name": f["name"], "current_stock": f["stock_quantity"], "predicted_demand": 10}
+                for f in food_rows
+            ]
         today_sales, hist_velocity = self._get_today_sales_and_hist_velocity(today)
 
         active_rescue_rows = query_db("""

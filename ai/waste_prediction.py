@@ -12,7 +12,10 @@ class WastePredictionEngine:
     """
 
     def analyze_waste_risks(self) -> Dict[str, Any]:
-        predictions = demand_predictor.predict_daily_demand()
+        try:
+            predictions = demand_predictor.predict_daily_demand() or []
+        except Exception:
+            predictions = []
         pred_map = {int(p["food_id"]): int(p["predicted_demand"]) for p in predictions}
 
         inv_insights = inventory_service.get_all_inventory_with_ai_insights()

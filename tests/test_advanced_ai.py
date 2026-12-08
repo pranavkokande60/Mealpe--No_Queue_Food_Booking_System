@@ -805,6 +805,111 @@ class MealPe2AdvancedTests(unittest.TestCase):
                 ph = ", ".join(["%s"] * len(temp_ids))
                 execute_db(f"DELETE FROM food_rescue_offers WHERE id IN ({ph})", tuple(temp_ids))
 
+    def test_13_unified_decision_support_workflows_api_and_resilience(self):
+        # 1. Verify unified brief connects all 8 AI modules & 4 required workflows with versions, timestamps & confidence
+        brief = decision_support.build_unified_decision_brief()
+        self.assertEqual(brief["system_health"], "HEALTHY")
+        self.assertEqual(brief["degraded_modules_count"], 0)
+        self.assertEqual(len(brief["modules_status"]), 8)
+        for mod in brief["modules_status"]:
+            self.assertEqual(mod["status"], "OK")
+            self.assertTrue(bool(mod["model_version"]))
+            self.assertTrue(bool(mod["predicted_at"]))
+
+        wfs = brief["workflows"]
+        self.assertIn("food_preparation", wfs)
+        self.assertIn("peak_hour_management", wfs)
+        self.assertIn("food_waste_prevention", wfs)
+        self.assertIn("customer_experience", wfs)
+
+        # Workflow A: Food Preparation (Demand + Inventory BOM + Kitchen Prep)
+        wa = wfs["food_preparation"]
+        self.assertIn("uncertainty_interval_totals", wa)
+        self.assertIn("required_ingredients", wa)
+        self.assertGreater(len(wa["suggested_preparations"]), 0)
+        self.assertIn("kitchen_active_orders", wa)
+
+        # Workflow B: Peak-Hour Management (Crowd + Wait + Overloaded Stations)
+        wb = wfs["peak_hour_management"]
+        self.assertIn("live_crowd_level", wb)
+        self.assertIn("expected_wait_mins", wb)
+        self.assertIn("overloaded_stations", wb)
+
+        # Workflow C: Food Waste Prevention (Surplus + Inventory Expiry + Food Rescue)
+        wc = wfs["food_waste_prevention"]
+        self.assertIn("surplus_candidates", wc)
+        self.assertIn("at_risk_ingredients_count", wc)
+        self.assertIn("offers_claimed", wc)
+        self.assertIn("unclaimed_portions", wc)
+        self.assertIn("measured_waste_avoided_kg", wc)
+
+        # Workflow D: Customer Experience (Recommendations + ABSA Sentiment)
+        wd = wfs["customer_experience"]
+        self.assertEqual(wd["recommender_status"], "evaluated")
+        self.assertIsNotNone(wd["recommender_ndcg_at_5"])
+        self.assertIn("frequent_problems", wd)
+        self.assertIn("improvement_suggestions", wd)
+
+        # 2. Graceful module failure resilience: simulate failure in Demand & Sentiment, verify isolation
+        orig_pred_daily = demand_predictor.predict_daily_demand
+        orig_fb_analytics = feedback_analyzer.get_feedback_analytics
+        try:
+            def _boom_demand(*args, **kwargs):
+                raise RuntimeError("Simulated demand engine outage")
+            def _boom_sentiment(*args, **kwargs):
+                raise RuntimeError("Simulated NLP engine outage")
+
+            demand_predictor.predict_daily_demand = _boom_demand
+            feedback_analyzer.get_feedback_analytics = _boom_sentiment
+            degraded_brief = decision_support.build_unified_decision_brief(sync_decisions=False)
+            self.assertEqual(degraded_brief["system_health"], "DEGRADED")
+            self.assertEqual(degraded_brief["degraded_modules_count"], 2)
+            by_key = {m["module_key"]: m for m in degraded_brief["modules_status"]}
+            self.assertEqual(by_key["demand_forecasting"]["status"], "DEGRADED")
+            self.assertIn("Simulated demand engine outage", by_key["demand_forecasting"]["error"])
+            self.assertEqual(by_key["sentiment_analysis"]["status"], "DEGRADED")
+            self.assertEqual(by_key["crowd_prediction"]["status"], "OK")
+        finally:
+            demand_predictor.predict_daily_demand = orig_pred_daily
+            feedback_analyzer.get_feedback_analytics = orig_fb_analytics
+
+        # 3. Validated API input/output & RBAC checks + Human-in-the-Loop approval via API + Dashboard rendering
+        with self.client.session_transaction() as sess:
+            sess["user_id"] = 6
+            sess["user_role"] = "student"
+        self.assertEqual(self.client.get("/api/admin/decision-support").status_code, 403)
+
+        with self.client.session_transaction() as sess:
+            sess["user_id"] = 1
+            sess["user_role"] = "admin"
+        self.assertEqual(self.client.get("/api/admin/decision-support?date=bad-date").status_code, 400)
+        self.assertEqual(self.client.get("/api/admin/decision-support?sync=99").status_code, 400)
+
+        api_res = self.client.get("/api/admin/decision-support")
+        self.assertEqual(api_res.status_code, 200)
+        payload = api_res.get_json()
+        self.assertTrue(payload["success"])
+        self.assertEqual(len(payload["brief"]["modules_status"]), 8)
+
+        pending_decs = [d for d in payload["brief"]["decisions"] if d["status"] == "PENDING"]
+        self.assertGreater(len(pending_decs), 0)
+        target_dec_id = pending_decs[0]["id"]
+
+        bad_act = self.client.post(f"/api/admin/decision-support/review/{target_dec_id}", json={"action": "auto_execute"})
+        self.assertEqual(bad_act.status_code, 400)
+
+        good_act = self.client.post(
+            f"/api/admin/decision-support/review/{target_dec_id}",
+            json={"action": "approve", "review_notes": "Approved via API E2E check"},
+        )
+        self.assertEqual(good_act.status_code, 200)
+        self.assertEqual(good_act.get_json()["status"], "APPROVED")
+
+        dash_res = self.client.get("/admin/ai-control-center")
+        self.assertEqual(dash_res.status_code, 200)
+        self.assertIn(b"WORKFLOW A: Food Preparation", dash_res.data)
+        self.assertIn(b"WORKFLOW D: Customer Experience", dash_res.data)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

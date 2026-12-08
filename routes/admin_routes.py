@@ -178,8 +178,9 @@ def ai_control_center():
     drift_report = mlops_monitor.detect_data_and_prediction_drift()
     retrain_status = mlops_monitor.get_retrain_status()
     crowd_observations = crowd_predictor.get_recent_crowd_observations(limit=8)
-    ai_decisions = decision_support.generate_and_sync_recommendations(target_date)
-    decision_stats = decision_support.get_decision_stats()
+    unified_brief = decision_support.build_unified_decision_brief(target_date, sync_decisions=True)
+    ai_decisions = unified_brief["decisions"]
+    decision_stats = unified_brief["decision_stats"]
     rec_eval = recommendation_engine.evaluate_offline(k=5)
     categories = query_db("SELECT * FROM food_categories ORDER BY display_order ASC") or []
 
@@ -216,6 +217,7 @@ def ai_control_center():
         crowd_observations=crowd_observations,
         ai_decisions=ai_decisions,
         decision_stats=decision_stats,
+        unified_brief=unified_brief,
         rec_eval=rec_eval,
         time_slots=crowd_predictor.TIME_SLOTS,
         top_demanded_item=top_demanded_item

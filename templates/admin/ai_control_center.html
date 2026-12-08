@@ -67,6 +67,119 @@
     </div>
   </div>
 
+  <!-- Unified 8-Module Decision Support Overview & 4 Cross-Module Workflows -->
+  {% if unified_brief %}
+    <div class="card border-0 shadow-sm rounded-4 p-4 bg-white mb-4" style="border-left: 6px solid #6366f1 !important;">
+      <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <div>
+          <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-3 py-1 fw-bold mb-1">
+            <i class="fa-solid fa-diagram-project me-1"></i> Unified AI Decision Support Hub (Human-Approved Only)
+          </span>
+          <h5 class="fw-bold mb-0">Connected End-to-End Workflows &amp; Model Telemetry</h5>
+          <small class="text-muted">Generated at <code>{{ unified_brief.generated_at }}</code> for <b>{{ unified_brief.target_date }}</b> • Pending human sign-off: <b>{{ unified_brief.decision_stats.pending }}</b></small>
+        </div>
+        <span class="badge {% if unified_brief.system_health == 'HEALTHY' %}bg-success{% else %}bg-warning text-dark{% endif %} rounded-pill px-3 py-2">
+          System Health: {{ unified_brief.system_health }} ({{ 8 - unified_brief.degraded_modules_count }}/8 Active)
+        </span>
+      </div>
+
+      <!-- 8 Connected AI Modules Version & Timestamp Strip -->
+      <div class="d-flex flex-wrap gap-2 mb-3">
+        {% for mod in unified_brief.modules_status %}
+          <span class="badge {% if mod.status == 'OK' %}bg-light text-dark border{% else %}bg-danger text-white{% endif %} py-2 px-2">
+            <i class="fa-solid {% if mod.status == 'OK' %}fa-circle-check text-success{% else %}fa-circle-exclamation{% endif %} me-1"></i>
+            <b>{{ mod.display_name }}</b> v{{ mod.model_version }}
+            <span class="text-muted" style="font-size: 0.68rem;">({{ mod.predicted_at[-8:] }})</span>
+          </span>
+        {% endfor %}
+      </div>
+
+      <!-- 4 Cross-Module Workflows -->
+      {% set wa = unified_brief.workflows.food_preparation %}
+      {% set wb = unified_brief.workflows.peak_hour_management %}
+      {% set wc = unified_brief.workflows.food_waste_prevention %}
+      {% set wd = unified_brief.workflows.customer_experience %}
+      <div class="row g-3">
+        <div class="col-lg-6">
+          <div class="p-3 bg-light rounded-4 border h-100">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <span class="fw-bold small text-primary"><i class="fa-solid fa-utensils me-1"></i> WORKFLOW A: Food Preparation</span>
+              <span class="badge bg-primary-subtle text-primary">Conf {{ (wa.confidence * 100)|int }}%</span>
+            </div>
+            <div class="small mb-2">
+              Forecast: <b>{{ wa.expected_total_portions }}</b> portions [{{ wa.uncertainty_interval_totals.low }}–{{ wa.uncertainty_interval_totals.high }}] •
+              Kitchen Queue: <b>{{ wa.kitchen_active_orders }}</b> orders (~{{ wa.est_queue_clear_mins }}m) •
+              Inventory Risks: <b>{{ wa.inventory_alerts_count }}</b>
+            </div>
+            {% if wa.required_ingredients %}
+              <div class="text-muted" style="font-size: 0.74rem;">
+                <b>Key BOM Ingredients:</b>
+                {% for ing in wa.required_ingredients[:3] %}
+                  {{ ing.item_name }} ({{ ing.required_for_forecast }} {{ ing.unit }} needed / {{ ing.current_stock }} in stock [{{ ing.stockout_risk }}]){% if not loop.last %}; {% endif %}
+                {% endfor %}
+              </div>
+            {% endif %}
+          </div>
+        </div>
+
+        <div class="col-lg-6">
+          <div class="p-3 bg-light rounded-4 border h-100">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <span class="fw-bold small text-danger"><i class="fa-solid fa-gauge-high me-1"></i> WORKFLOW B: Peak-Hour Management</span>
+              <span class="badge bg-warning text-dark">Crowd Conf {{ (wb.crowd_confidence * 100)|int }}%</span>
+            </div>
+            <div class="small mb-2">
+              Crowd: <b>{{ wb.live_crowd_level }}</b> ({{ wb.live_occupancy_pct }}%) •
+              Wait ETA: <b>~{{ wb.expected_wait_mins }}m</b> (±{{ wb.wait_uncertainty_std or '1.0' }}m std) •
+              Overloaded Stations: <b>{{ wb.overloaded_stations|join(', ') if wb.overloaded_stations else 'None' }}</b> •
+              Delayed Orders: <b>{{ wb.delayed_orders_count }}</b>
+            </div>
+            <div class="text-muted" style="font-size: 0.74rem;">
+              {% if wb.warnings %}<b>Peak Alert:</b> {{ wb.warnings[0] }}{% elif wb.staffing_actions %}<b>Advisory:</b> {{ wb.staffing_actions[0].recommended_counters }} ({{ wb.staffing_actions[0].action }}){% else %}No critical congestion alerts right now.{% endif %}
+            </div>
+          </div>
+        </div>
+
+        <div class="col-lg-6">
+          <div class="p-3 bg-light rounded-4 border h-100">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <span class="fw-bold small text-success"><i class="fa-solid fa-recycle me-1"></i> WORKFLOW C: Food Waste Prevention</span>
+              <span class="badge bg-success-subtle text-success">Risk: {{ wc.overall_waste_risk }}</span>
+            </div>
+            <div class="small mb-2">
+              Surplus Candidates: <b>{{ wc.surplus_candidates_count }}</b> •
+              Expiring Ingredients: <b>{{ wc.at_risk_ingredients_count }}</b> •
+              Rescue Funnel: <b>{{ wc.offers_claimed }}/{{ wc.offers_published }}</b> claimed ({{ wc.rescued_portions }} rescued / {{ wc.unclaimed_portions }} unclaimed • <b>{{ wc.measured_waste_avoided_kg }} kg</b> saved)
+            </div>
+            <div class="text-muted" style="font-size: 0.74rem;">
+              Estimator: <b>{{ wc.claim_model_status.model_label if wc.claim_model_status else 'Rule-Based' }}</b>
+              {% if wc.surplus_candidates %} • Next Candidate: <b>{{ wc.surplus_candidates[0].food_name }}</b> ({{ wc.surplus_candidates[0].suggested_surplus_units }} units, sold {{ wc.surplus_candidates[0].actual_sales_today }} today){% endif %}
+            </div>
+          </div>
+        </div>
+
+        <div class="col-lg-6">
+          <div class="p-3 bg-light rounded-4 border h-100">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <span class="fw-bold small text-info"><i class="fa-solid fa-heart-pulse me-1"></i> WORKFLOW D: Customer Experience</span>
+              <span class="badge bg-info text-dark">Trend: {{ wd.satisfaction_trend }}</span>
+            </div>
+            <div class="small mb-2">
+              Rating: <b>{{ wd.avg_rating }}/5</b> ({{ wd.positive_pct }}% pos across {{ wd.total_reviews }} reviews) •
+              RecSys: <b>NDCG@5={{ wd.recommender_ndcg_at_5 or 'N/A' }}</b>, <b>Cov@5={{ wd.recommender_coverage_at_5 or 'N/A' }}</b> (Cold-Start P@5={{ wd.recommender_cold_start_p5 or 'N/A' }})
+            </div>
+            <div class="text-muted" style="font-size: 0.74rem;">
+              {% if wd.frequent_problems %}
+                <b>Top Problem:</b> {{ wd.frequent_problems[0].theme }} ({{ wd.frequent_problems[0].mentions }}) •
+              {% endif %}
+              <b>Action:</b> {{ wd.improvement_suggestions[0] if wd.improvement_suggestions else 'Satisfaction healthy across aspects.' }}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  {% endif %}
+
   <!-- Row 1: Interactive Charts (Actual vs Predicted Demand & Predicted Crowd Density) -->
   <div class="row g-4 mb-4">
     <div class="col-lg-6">

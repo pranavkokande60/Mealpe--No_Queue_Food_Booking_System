@@ -8,6 +8,7 @@ from ai.crowd_prediction import crowd_predictor
 from ai.prep_time_prediction import prep_time_predictor
 from ai.model_registry import model_registry
 from ai.mlops_monitor import mlops_monitor
+from ai.decision_support import decision_support
 from services.order_service import order_service
 from services.seat_service import seat_service
 from services.notification_service import notification_service
@@ -219,6 +220,55 @@ def admin_ai_metrics():
 @api_role_required(['admin'])
 def admin_retrain_status():
     return jsonify({"success": True, "retrain": mlops_monitor.get_retrain_status()})
+
+
+@api_bp.route('/admin/decision-support')
+@api_role_required(['admin', 'staff'])
+def admin_unified_decision_support():
+    """Returns validated unified cross-model decision-support brief across all 4 workflows & 8 AI modules."""
+    date_str = (request.args.get('date') or '').strip()
+    target_date = None
+    if date_str:
+        try:
+            target_date = datetime.datetime.strptime(date_str, '%Y-%m-%d').date()
+        except ValueError:
+            return jsonify({"success": False, "error": "Invalid date format; expected YYYY-MM-DD."}), 400
+
+    sync_raw = str(request.args.get('sync', '1')).strip()
+    if sync_raw not in ('0', '1'):
+        return jsonify({"success": False, "error": "Invalid sync parameter; expected '0' or '1'."}), 400
+
+    brief = decision_support.build_unified_decision_brief(
+        target_date=target_date,
+        sync_decisions=(sync_raw == '1'),
+    )
+    return jsonify({"success": True, "brief": brief})
+
+
+@api_bp.route('/admin/decision-support/review/<int:decision_id>', methods=['POST'])
+@api_role_required(['admin', 'staff'])
+def admin_review_decision_api(decision_id):
+    """Human-in-the-loop approval or rejection endpoint with strict input validation."""
+    data = request.get_json(silent=True) or {}
+    action = str(data.get('action') or '').strip().lower()
+    if action not in ('approve', 'reject'):
+        return jsonify({"success": False, "error": "Invalid action; must be 'approve' or 'reject'."}), 400
+    notes = str(data.get('review_notes') or '').strip() or None
+    outcome = str(data.get('outcome_notes') or '').strip() or None
+
+    try:
+        res = decision_support.review_decision(
+            decision_id=decision_id,
+            reviewer_user_id=session['user_id'],
+            action=action,
+            review_notes=notes,
+            outcome_notes=outcome,
+        )
+        return jsonify(res)
+    except PermissionError as pe:
+        return jsonify({"success": False, "error": str(pe)}), 403
+    except ValueError as ve:
+        return jsonify({"success": False, "error": str(ve)}), 404
 
 
 @api_bp.route('/crowd/observe', methods=['POST'])

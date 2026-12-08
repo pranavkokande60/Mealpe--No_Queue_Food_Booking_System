@@ -94,7 +94,10 @@ class InventoryService:
         bom_rows = query_db("SELECT food_id, inventory_id, quantity_per_unit FROM food_ingredient_map") or []
         if not bom_rows:
             return {}, {}
-        preds = demand_predictor.predict_daily_demand(datetime.date.today() + datetime.timedelta(days=1))
+        try:
+            preds = demand_predictor.predict_daily_demand(datetime.date.today() + datetime.timedelta(days=1)) or []
+        except Exception:
+            return {}, {}
         pred_map = {int(p["food_id"]): float(p["predicted_demand"]) for p in preds}
         std_map = {
             int(p["food_id"]): max(
