@@ -50,7 +50,7 @@
           <div>
             <div class="text-muted small">Active Kitchen Orders</div>
             <h3 class="fw-bold text-dark mb-0">{{ active_orders_cnt }}</h3>
-            <small class="text-muted">In kitchen preparation</small>
+            <small class="text-{{ queue_status.badge_class }} fw-semibold">Queue: {{ queue_status.congestion_level }} (~{{ queue_status.est_queue_wait_mins }}m clear)</small>
           </div>
           <div class="rounded-circle bg-warning-subtle text-warning p-3">
             <i class="fa-solid fa-fire-burner fa-lg"></i>

@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS orders (
     final_amount DECIMAL(10,2) NOT NULL,
     payment_method VARCHAR(30) NOT NULL,
     payment_status VARCHAR(30) NOT NULL DEFAULT 'PENDING',
+    order_status VARCHAR(30) NOT NULL DEFAULT 'PLACED',
     estimated_prep_time INT NOT NULL DEFAULT 15,
     pickup_time DATETIME NULL,
     special_instructions TEXT,
@@ -71,6 +72,11 @@ CREATE TABLE IF NOT EXISTS orders (
     is_rescue_order TINYINT(1) DEFAULT 0,
     rescue_offer_id INT NULL,
     collection_pin VARCHAR(20) NULL,
+    accepted_at DATETIME NULL,
+    preparing_at DATETIME NULL,
+    ready_at DATETIME NULL,
+    completed_at DATETIME NULL,
+    actual_prep_minutes DECIMAL(6,2) NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE
@@ -113,6 +119,7 @@ CREATE TABLE IF NOT EXISTS inventory (
     max_capacity DECIMAL(10,2) NOT NULL DEFAULT 100.00,
     cost_per_unit DECIMAL(10,2) NOT NULL DEFAULT 20.00,
     expiry_days INT DEFAULT 7,
+    supplier_lead_days INT DEFAULT 2,
     status VARCHAR(30) DEFAULT 'IN_STOCK',
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
@@ -216,10 +223,36 @@ CREATE TABLE IF NOT EXISTS food_rescue_offers (
     offer_status VARCHAR(30) DEFAULT 'AVAILABLE',
     collection_point VARCHAR(120) DEFAULT 'College Canteen Central Counter',
     expires_at DATETIME NOT NULL,
+    safety_verified TINYINT(1) DEFAULT 0,
+    safety_verified_by INT NULL,
+    safety_verified_at DATETIME NULL,
+    safety_notes TEXT,
+    predicted_claim_prob DECIMAL(5,4) DEFAULT 0.7500,
+    recommended_window_minutes INT DEFAULT 45,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (original_order_id) REFERENCES orders(id) ON DELETE CASCADE,
     FOREIGN KEY (original_student_id) REFERENCES users(id) ON DELETE CASCADE,
     FOREIGN KEY (food_id) REFERENCES food_items(id) ON DELETE CASCADE
+);
+
+-- 16. Academic Calendar Events Table (Holidays, Exams, Campus Fests)
+CREATE TABLE IF NOT EXISTS calendar_events (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    event_date DATE NOT NULL,
+    event_type VARCHAR(30) NOT NULL,
+    title VARCHAR(120) NOT NULL,
+    impact_multiplier DECIMAL(4,2) DEFAULT 1.00,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 17. Food-to-Ingredient Bill of Materials (BOM) Mapping Table
+CREATE TABLE IF NOT EXISTS food_ingredient_map (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    food_id INT NOT NULL,
+    inventory_id INT NOT NULL,
+    quantity_per_unit DECIMAL(8,3) NOT NULL DEFAULT 0.100,
+    FOREIGN KEY (food_id) REFERENCES food_items(id) ON DELETE CASCADE,
+    FOREIGN KEY (inventory_id) REFERENCES inventory(id) ON DELETE CASCADE
 );
 
 -- Indexes for lightning fast queries

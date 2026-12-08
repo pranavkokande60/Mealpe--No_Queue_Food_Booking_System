@@ -242,15 +242,34 @@ class SmartCanteenSystemTests(unittest.TestCase):
         self.assertAlmostEqual(cancel_res['refund_amount'], round(paid_amount * 0.80, 2), places=2)
         self.assertAlmostEqual(cancel_res['cancellation_fee'], round(paid_amount * 0.20, 2), places=2)
 
-        # 3. Verify Food Rescue Offer was created
+        # 3. Verify Food Rescue Offer was created in PENDING_SAFETY_CHECK until staff confirmation
         offers = query_db("SELECT * FROM food_rescue_offers WHERE original_order_id = %s", (order_id,)) or []
         self.assertEqual(len(offers), 1)
         rescue_offer = offers[0]
-        self.assertEqual(rescue_offer['offer_status'], 'AVAILABLE')
+        self.assertEqual(rescue_offer['offer_status'], 'PENDING_SAFETY_CHECK')
+        self.assertEqual(int(rescue_offer['safety_verified']), 0)
         self.assertEqual(rescue_offer['quantity_available'], 1)
         self.assertEqual(rescue_offer['discount_percent'], 10)
         expected_rescue_price = round(float(rescue_offer['original_price']) * 0.90, 2)
         self.assertAlmostEqual(float(rescue_offer['rescue_price']), expected_rescue_price, places=2)
+
+        # 3b. Attempting to purchase unverified offer must fail; kitchen staff confirms safety first
+        with self.assertRaises(ValueError):
+            rescue_service.purchase_rescue_offer(
+                offer_id=rescue_offer['id'],
+                buyer_student_id=student_2_id,
+                quantity=1,
+                payment_method='wallet'
+            )
+
+        verify_res = rescue_service.verify_offer_safety(
+            offer_id=rescue_offer['id'],
+            staff_user_id=3,
+            is_safe=True,
+            notes='Hot and freshly packed'
+        )
+        self.assertTrue(verify_res['safety_verified'])
+        self.assertEqual(verify_res['status'], 'AVAILABLE')
 
         # 4. Student 2 purchases the Food Rescue Offer
         buy_res = rescue_service.purchase_rescue_offer(

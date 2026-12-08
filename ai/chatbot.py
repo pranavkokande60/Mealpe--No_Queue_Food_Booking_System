@@ -121,11 +121,20 @@ class CanteenChatbot:
 
         # 5. Crowd & Waiting Time: "crowd", "rush", "queue", "how busy", "wait time"
         if any(w in text for w in ['crowd', 'rush', 'busy', 'queue', 'waiting time', 'line']):
+            from ai.prep_time_prediction import prep_time_predictor
             crowd = crowd_predictor.get_current_crowd_status()
+            queue_info = prep_time_predictor.get_queue_status_and_recommendations()
             level = crowd['crowd_level']
             wait = crowd['estimated_wait']
+            surge_note = " **Surge alert active!**" if crowd.get('is_surge') else ""
             return {
-                "reply": f"Current Canteen Status:\n\n• **Crowd Level:** {level} ({crowd['occupancy_pct']}% occupied)\n• **Estimated Wait:** {wait}\n• **Note:** {crowd['reason']}\n\n💡 _Tip: Order in advance to skip the counter queue!_",
+                "reply": (
+                    f"Current Canteen Status:{surge_note}\n\n"
+                    f"• **Crowd Level:** {level} ({crowd['occupancy_pct']}% occupied, {int(crowd.get('confidence', 0.8)*100)}% confidence)\n"
+                    f"• **Kitchen Queue:** {queue_info['active_orders_count']} active orders ({queue_info['congestion_level']})\n"
+                    f"• **Estimated Wait:** {wait}\n"
+                    f"• **Note:** {crowd['reason']}\n\n💡 _Tip: Pre-order ahead to lock a pickup time and skip the counter queue!_"
+                ),
                 "action_link": "/student/seat-booking",
                 "action_text": "Reserve a Table",
                 "quick_replies": ["What should I eat?", "Track my order", "Cheapest meal"]

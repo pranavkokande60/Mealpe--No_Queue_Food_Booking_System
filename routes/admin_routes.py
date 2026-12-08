@@ -9,6 +9,10 @@ from ai.demand_prediction import demand_predictor
 from ai.crowd_prediction import crowd_predictor
 from ai.waste_prediction import waste_predictor
 from ai.feedback_analysis import feedback_analyzer
+from ai.prep_time_prediction import prep_time_predictor
+from ai.rescue_optimizer import rescue_optimizer
+from ai.recommendation import recommendation_engine
+from ai.model_registry import model_registry
 from services.inventory_service import inventory_service
 from services.seat_service import seat_service
 from services.pdf_service import pdf_service
@@ -86,6 +90,8 @@ def dashboard():
     # 5. Food Rescue & Waste Prevention KPIs
     from services.rescue_service import rescue_service
     rescue_kpis = rescue_service.get_rescue_kpis()
+    queue_status = prep_time_predictor.get_queue_status_and_recommendations()
+    peak_warnings = crowd_predictor.get_peak_warnings(datetime.date.today())
 
     return render_template(
         'admin/dashboard.html',
@@ -101,7 +107,9 @@ def dashboard():
         cat_sales=cat_sales,
         top_foods=top_foods,
         recent_orders=recent_orders,
-        rescue_kpis=rescue_kpis
+        rescue_kpis=rescue_kpis,
+        queue_status=queue_status,
+        peak_warnings=peak_warnings
     )
 
 @admin_bp.route('/ai-control-center')
@@ -113,39 +121,76 @@ def ai_control_center():
     except Exception:
         target_date = datetime.date.today() + datetime.timedelta(days=1)
 
-    # 1. AI Demand Forecast
+    category_filter = request.args.get('category', type=int)
+
+    # 1. AI Demand Forecast + Prep Plan
     demand_predictions = demand_predictor.predict_daily_demand(target_date)
+    if category_filter:
+        demand_predictions = [p for p in demand_predictions if p['category_id'] == category_filter]
     total_pred_units = sum(p['predicted_demand'] for p in demand_predictions)
     total_pred_revenue = sum(p['expected_revenue'] for p in demand_predictions)
+    actual_vs_pred = demand_predictor.get_actual_vs_predicted_history(days=7)
 
-    # 2. AI Crowd Predictions for 30-min time slots
+    # 2. AI Crowd Predictions + Peak Warnings
     crowd_schedule = crowd_predictor.predict_hourly_crowd(target_date)
+    peak_warnings = crowd_predictor.get_peak_warnings(target_date)
 
-    # 3. AI Food Waste Analysis & Recommendations
+    # 3. AI Food Waste Analysis & Predictive Inventory Recommendations
     waste_analysis = waste_predictor.analyze_waste_risks()
-
-    # 4. Inventory Alerts
     inv_data = inventory_service.get_all_inventory_with_ai_insights()
 
-    # 5. Food Rescue Impact KPIs
+    # 4. Kitchen Queue Workload & Prep Optimization
+    queue_status = prep_time_predictor.get_queue_status_and_recommendations()
+
+    # 5. Food Rescue KPIs, Pending Safety Checks & Proactive Optimization
     from services.rescue_service import rescue_service
     rescue_kpis = rescue_service.get_rescue_kpis()
+    pending_safety = rescue_service.get_pending_safety_offers()
+    proactive_rescue = rescue_optimizer.get_proactive_surplus_recommendations()
 
-    # AI High-Level Strategic Decisions
+    # 6. Customer Sentiment Summary + Registered Model Monitoring
+    sentiment_summary = feedback_analyzer.get_feedback_analytics()
+    model_registry_data = model_registry.list_all_models()
+    categories = query_db("SELECT * FROM food_categories ORDER BY display_order ASC") or []
+
     top_demanded_item = demand_predictions[0] if demand_predictions else None
-    
+
     return render_template(
         'admin/ai_control_center.html',
         target_date=target_date.strftime('%Y-%m-%d'),
+        category_filter=category_filter,
+        categories=categories,
         demand_predictions=demand_predictions,
         total_pred_units=total_pred_units,
         total_pred_revenue=total_pred_revenue,
+        actual_vs_pred=actual_vs_pred,
         crowd_schedule=crowd_schedule,
+        peak_warnings=peak_warnings,
         waste_analysis=waste_analysis,
         inv_data=inv_data,
+        queue_status=queue_status,
         rescue_kpis=rescue_kpis,
+        pending_safety=pending_safety,
+        proactive_rescue=proactive_rescue,
+        sentiment_summary=sentiment_summary,
+        model_registry_data=model_registry_data,
         top_demanded_item=top_demanded_item
     )
+
+
+@admin_bp.route('/retrain-models', methods=['POST'])
+@role_required(['admin'])
+def retrain_models():
+    """Runs incremental model retraining & evaluation across all AI engines."""
+    try:
+        demand_predictor.train_model()
+        crowd_predictor.train_model()
+        feedback_analyzer.train_and_evaluate()
+        prep_time_predictor.train_model()
+        flash("All AI models retrained & benchmarked against latest database records!", "success")
+    except Exception as e:
+        flash(f"Model retraining encountered an error: {e}", "danger")
+    return redirect(url_for('admin.ai_control_center'))
 
 @admin_bp.route('/menu', methods=['GET', 'POST'])
 @role_required(['admin'])

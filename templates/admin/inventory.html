@@ -67,9 +67,9 @@
             <th>Material Name</th>
             <th>Category</th>
             <th>Current Stock</th>
-            <th>Reorder Point</th>
-            <th>Max Cap</th>
-            <th>Unit Cost</th>
+            <th>AI Daily Usage</th>
+            <th>Days Supply</th>
+            <th>Reorder Plan (Lead Time)</th>
             <th>Shelf Life</th>
             <th>Status</th>
             <th class="text-end">Actions</th>
@@ -81,10 +81,26 @@
               <td class="fw-bold">{{ item.item_name }}</td>
               <td><span class="badge bg-light text-dark border">{{ item.category }}</span></td>
               <td class="fw-bold">{{ item.current_stock }} {{ item.unit }}</td>
-              <td>{{ item.min_threshold }} {{ item.unit }}</td>
-              <td>{{ item.max_capacity }} {{ item.unit }}</td>
-              <td>₹{{ "%.2f"|format(item.cost_per_unit) }}</td>
-              <td>{{ item.expiry_days }} days</td>
+              <td class="text-primary fw-semibold">{{ item.forecast_daily_usage }} {{ item.unit }}/d</td>
+              <td>
+                <span class="badge {% if item.days_of_supply <= item.supplier_lead_days %}bg-danger-subtle text-danger{% else %}bg-light text-dark border{% endif %}">
+                  {{ item.days_of_supply }} days
+                </span>
+              </td>
+              <td>
+                {% if item.recommended_reorder_qty > 0 %}
+                  <div class="fw-bold text-dark">Buy {{ item.recommended_reorder_qty }} {{ item.unit }}</div>
+                  <div class="text-muted" style="font-size: 0.72rem;">{{ item.reorder_timing }} ({{ item.supplier_lead_days }}d lead)</div>
+                {% else %}
+                  <span class="text-muted small">{{ item.reorder_timing }}</span>
+                {% endif %}
+              </td>
+              <td>
+                <div>{{ item.expiry_days }} days</div>
+                {% if item.spoilage_risk_qty > 0 and item.expiry_days <= 4 %}
+                  <span class="text-danger" style="font-size: 0.7rem;">Risk: {{ item.spoilage_risk_qty }} {{ item.unit }}</span>
+                {% endif %}
+              </td>
               <td>
                 <span class="badge bg-{{ item.badge_class }} rounded-pill px-3 py-1">
                   {{ item.computed_status }}

@@ -26,18 +26,22 @@ class Config:
     MYSQL_PASSWORD = os.environ.get('MYSQL_PASSWORD', '')
     MYSQL_DATABASE = os.environ.get('MYSQL_DATABASE', 'smart_canteen')
     
-    # SQLite Path
-    SQLITE_PATH = os.path.join(BASE_DIR, 'database', 'smart_canteen.db')
-    
+    # SQLite Path (supports isolated test database override)
+    SQLITE_PATH = os.environ.get('MEALPE_SQLITE_PATH') or os.path.join(BASE_DIR, 'database', 'smart_canteen.db')
+
     # Paths
     UPLOAD_FOLDER = os.path.join(BASE_DIR, 'static', 'uploads')
     REPORTS_FOLDER = os.path.join(BASE_DIR, 'reports')
     AI_MODELS_DIR = os.path.join(BASE_DIR, 'ai', 'saved_models')
-    
+
     # Business Rules
     TAX_RATE = 0.05       # 5% GST
     PLATFORM_FEE = 0.0    # No platform fee for students
     BASE_PREP_BUFFER = 3  # 3 minutes base safety buffer for orders
-    
+    KITCHEN_STATIONS = 3  # Parallel active kitchen preparation stations
+    CANCEL_REFUND_RATE = 0.80
+    CANCEL_FEE_RATE = 0.20
+    RESCUE_DISCOUNT_PERCENT = 10
+
     # Pagination
     ITEMS_PER_PAGE = 12

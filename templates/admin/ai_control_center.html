@@ -5,56 +5,109 @@
 {% block content %}
 <div class="container-fluid py-4 px-lg-5">
 
-  <!-- Header with Date Picker -->
+  <!-- Header with Date Picker, Category Filter & Retrain Trigger -->
   <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-3">
     <div>
       <div class="badge bg-warning text-dark px-3 py-1 rounded-pill mb-1 fw-bold">
-        <i class="fa-solid fa-wand-magic-sparkles me-1"></i> Machine Learning Intelligence Hub
+        <i class="fa-solid fa-wand-magic-sparkles me-1"></i> Enterprise ML Intelligence & Automation Hub
       </div>
       <h3 class="fw-bold mb-0">AI Strategic Decision Control Center</h3>
-      <p class="text-muted small mb-0">Automated multi-factor demand forecasting, crowd simulation, and food waste mitigation</p>
+      <p class="text-muted small mb-0">Time-series demand forecasting, crowd surge prediction, kitchen workload optimization, waste prevention & live model monitoring</p>
     </div>
 
-    <!-- Target Date Form -->
-    <form action="{{ url_for('admin.ai_control_center') }}" method="GET" class="d-flex align-items-center gap-2">
-      <label class="form-label mb-0 fw-semibold small text-muted text-nowrap">Forecast Date:</label>
-      <input type="date" name="date" class="form-control form-control-sm bg-white" value="{{ target_date }}" onchange="this.form.submit()">
-      <button type="submit" class="btn btn-brand btn-sm rounded-pill px-3">Forecast</button>
-    </form>
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+      <form action="{{ url_for('admin.ai_control_center') }}" method="GET" class="d-flex align-items-center gap-2 flex-wrap">
+        <select name="category" class="form-select form-select-sm bg-white" style="width: auto;" onchange="this.form.submit()">
+          <option value="">All Categories</option>
+          {% for cat in categories %}
+            <option value="{{ cat.id }}" {% if category_filter == cat.id %}selected{% endif %}>{{ cat.name }}</option>
+          {% endfor %}
+        </select>
+        <input type="date" name="date" class="form-control form-control-sm bg-white" value="{{ target_date }}" onchange="this.form.submit()">
+        <button type="submit" class="btn btn-brand btn-sm rounded-pill px-3">Forecast</button>
+      </form>
+      <form action="{{ url_for('admin.retrain_models') }}" method="POST">
+        <button type="submit" class="btn btn-outline-dark btn-sm rounded-pill px-3" title="Re-evaluate & retrain models on latest DB logs">
+          <i class="fa-solid fa-rotate me-1"></i> Retrain Models
+        </button>
+      </form>
+    </div>
   </div>
 
-  <!-- AI Executive Summary Banner -->
+  <!-- AI Executive Summary & Peak Overcrowding Alert Banner -->
   <div class="card border-0 shadow-sm rounded-4 p-4 mb-4 text-white" style="background: linear-gradient(135deg, #1E293B 0%, #0F172A 100%);">
     <div class="row align-items-center gy-3">
       <div class="col-lg-8">
         <div class="d-flex align-items-center gap-2 text-warning small fw-bold mb-2">
-          <i class="fa-solid fa-sparkles"></i> AI Strategic Insights for {{ target_date }}
+          <i class="fa-solid fa-sparkles"></i> AI Strategic Brief for {{ target_date }}
         </div>
-        <h4 class="fw-bold mb-2">Projected Demand: ~{{ total_pred_units }} Total Portions • Est. Revenue: ₹{{ "%.2f"|format(total_pred_revenue) }}</h4>
-        <p class="text-white-50 small mb-0">
+        <h4 class="fw-bold mb-2">Projected Demand: ~{{ total_pred_units }} Portions • Est. Revenue: ₹{{ "%.2f"|format(total_pred_revenue) }}</h4>
+        <p class="text-white-50 small mb-2">
           {% if top_demanded_item %}
-            • Top Demanded Item: <b>{{ top_demanded_item.food_name }}</b> (~{{ top_demanded_item.predicted_demand }} servings needed).<br>
+            • Top Demanded Item: <b>{{ top_demanded_item.food_name }}</b> ({{ top_demanded_item.predicted_demand }} portions, {{ (top_demanded_item.confidence * 100)|int }}% confidence).<br>
           {% endif %}
-          • {{ waste_analysis.summary_advice }}
+          • {{ waste_analysis.summary_advice }}<br>
+          • <b>Kitchen Queue:</b> {{ queue_status.recommendation }}
         </p>
+        {% if peak_warnings.warnings %}
+          <div class="d-flex flex-wrap gap-2 mt-2">
+            {% for w in peak_warnings.warnings %}
+              <span class="badge bg-danger text-white px-3 py-1 rounded-pill"><i class="fa-solid fa-triangle-exclamation me-1"></i> {{ w }}</span>
+            {% endfor %}
+          </div>
+        {% endif %}
       </div>
       <div class="col-lg-4 text-lg-end">
         <span class="badge bg-{{ waste_analysis.badge_class }} px-3 py-2 rounded-pill mb-2">
           Waste Risk: {{ waste_analysis.overall_risk }}
         </span>
-        <div class="small text-white-50">Projected Waste Prevention: <b>{{ waste_analysis.waste_reduction_rate }}</b></div>
+        <div class="small text-white-50">Rescue Recovery: <b>{{ waste_analysis.waste_reduction_rate }}</b></div>
+        <div class="small text-white-50">Kitchen Congestion: <span class="badge bg-{{ queue_status.badge_class }}">{{ queue_status.congestion_level }}</span></div>
       </div>
     </div>
   </div>
 
+  <!-- Row 1: Interactive Charts (Actual vs Predicted Demand & Predicted Crowd Density) -->
   <div class="row g-4 mb-4">
-    <!-- Left: AI Demand Forecast Table with Plain-English Explainability -->
-    <div class="col-lg-8">
+    <div class="col-lg-6">
       <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
         <div class="d-flex justify-content-between align-items-center mb-3">
           <div>
-            <h5 class="fw-bold mb-0">Item Demand Forecasting (RandomForest Model)</h5>
-            <small class="text-muted">Includes plain-English explainability reasons for each prediction</small>
+            <h5 class="fw-bold mb-0">Actual vs. Predicted Daily Demand</h5>
+            <small class="text-muted">Recent operating days comparison across all dishes</small>
+          </div>
+          <span class="badge bg-light text-dark border">Model Validation</span>
+        </div>
+        <div style="height: 260px; position: relative;">
+          <canvas id="actual-vs-pred-chart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-6">
+      <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <div>
+            <h5 class="fw-bold mb-0">Predicted 30-Min Crowd Density ({{ target_date }})</h5>
+            <small class="text-muted">Projected occupancy % & surge probability across service hours</small>
+          </div>
+          <span class="badge bg-warning-subtle text-dark border border-warning">{{ peak_warnings.peak_slots|length }} Peak Slots</span>
+        </div>
+        <div style="height: 260px; position: relative;">
+          <canvas id="crowd-density-chart"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Row 2: Demand Forecast Table + Crowd & Operational Actions -->
+  <div class="row g-4 mb-4">
+    <div class="col-lg-8">
+      <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
+        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+          <div>
+            <h5 class="fw-bold mb-0">Item Demand Forecasting & Kitchen Prep Plan</h5>
+            <small class="text-muted">Includes prediction intervals, confidence indicators & SHAP feature attributions</small>
           </div>
           <span class="badge bg-primary-subtle text-primary border border-primary px-3 py-2 rounded-pill">
             {{ demand_predictions|length }} Menu Items Evaluated
@@ -66,27 +119,49 @@
             <thead class="table-light sticky-top">
               <tr>
                 <th>Food Item</th>
-                <th>Price</th>
-                <th>Current Stock</th>
-                <th>Predicted Demand</th>
-                <th>Est. Revenue</th>
-                <th style="min-width: 200px;">AI Reasoning (Explainability)</th>
+                <th>Stock</th>
+                <th>Forecast [Low–High]</th>
+                <th>Prep Action</th>
+                <th>Confidence</th>
+                <th style="min-width: 220px;">AI & SHAP Reasoning</th>
               </tr>
             </thead>
             <tbody>
               {% for p in demand_predictions %}
                 <tr>
-                  <td class="fw-bold">{{ p.food_name }}</td>
-                  <td>₹{{ "%.2f"|format(p.price) }}</td>
+                  <td>
+                    <div class="fw-bold">{{ p.food_name }}</div>
+                    <div class="text-muted" style="font-size: 0.72rem;">Est. ₹{{ "%.0f"|format(p.expected_revenue) }}</div>
+                  </td>
                   <td>
                     <span class="badge {% if p.current_stock < p.predicted_demand %}bg-danger-subtle text-danger{% else %}bg-light text-dark border{% endif %}">
                       {{ p.current_stock }}
                     </span>
                   </td>
-                  <td class="fw-bold text-primary">{{ p.predicted_demand }} units</td>
-                  <td class="fw-bold">₹{{ "%.2f"|format(p.expected_revenue) }}</td>
+                  <td>
+                    <span class="fw-bold text-primary">{{ p.predicted_demand }} units</span>
+                    <div class="text-muted" style="font-size: 0.7rem;">[{{ p.pred_low }}–{{ p.pred_high }}]</div>
+                  </td>
+                  <td>
+                    {% if p.recommended_prep_qty > 0 %}
+                      <span class="badge bg-warning-subtle text-dark border border-warning">+{{ p.recommended_prep_qty }} prep</span>
+                    {% else %}
+                      <span class="badge bg-success-subtle text-success">Stock OK</span>
+                    {% endif %}
+                  </td>
+                  <td>
+                    <div class="fw-semibold">{{ (p.confidence * 100)|int }}%</div>
+                    <div class="progress" style="height: 5px; width: 55px;">
+                      <div class="progress-bar {% if p.confidence >= 0.8 %}bg-success{% else %}bg-warning{% endif %}" style="width: {{ (p.confidence * 100)|int }}%;"></div>
+                    </div>
+                  </td>
                   <td class="text-muted small">
-                    <i class="fa-solid fa-lightbulb text-warning me-1"></i> {{ p.explanation }}
+                    <div><i class="fa-solid fa-lightbulb text-warning me-1"></i> {{ p.explanation }}</div>
+                    {% if p.shap_factors %}
+                      <div class="text-secondary mt-1" style="font-size: 0.7rem;">
+                        Top Drivers: {% for sf in p.shap_factors[:2] %}<code>{{ sf.feature }}</code>{% if not loop.last %}, {% endif %}{% endfor %}
+                      </div>
+                    {% endif %}
                   </td>
                 </tr>
               {% endfor %}
@@ -96,26 +171,30 @@
       </div>
     </div>
 
-    <!-- Right: Hourly Crowd Density Schedule -->
+    <!-- Right: Hourly Crowd Schedule + Operational Action Advice -->
     <div class="col-lg-4">
       <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
         <div class="d-flex justify-content-between align-items-center mb-3">
-          <h5 class="fw-bold mb-0">Hourly Crowd Density</h5>
-          <span class="badge bg-light text-dark border">30-Min Intervals</span>
+          <h5 class="fw-bold mb-0">Crowd Schedule & Actions</h5>
+          <span class="badge bg-light text-dark border">Probabilistic</span>
         </div>
 
         <div class="list-group list-group-flush" style="max-height: 520px; overflow-y: auto;">
           {% for slot in crowd_schedule %}
-            <div class="list-group-item px-0 py-2 d-flex justify-content-between align-items-center">
-              <div>
-                <div class="fw-bold small">{{ slot.time_slot }}</div>
-                <div class="text-muted" style="font-size: 0.75rem;">Wait: {{ slot.estimated_wait }}</div>
-              </div>
-              <div class="text-end">
-                <span class="badge bg-{{ slot.badge_class }} rounded-pill px-3 py-1">
+            <div class="list-group-item px-0 py-2">
+              <div class="d-flex justify-content-between align-items-center">
+                <div>
+                  <div class="fw-bold small">
+                    {{ slot.time_slot }}
+                    {% if slot.is_surge %}<span class="badge bg-danger ms-1">SURGE</span>{% endif %}
+                  </div>
+                  <div class="text-muted" style="font-size: 0.74rem;">Wait: {{ slot.estimated_wait }} • Conf: {{ (slot.confidence * 100)|int }}%</div>
+                </div>
+                <span class="badge bg-{{ slot.badge_class }} rounded-pill px-2 py-1">
                   {{ slot.crowd_level }} ({{ slot.occupancy_pct }}%)
                 </span>
               </div>
+              <div class="text-secondary mt-1" style="font-size: 0.72rem;">{{ slot.operational_action }}</div>
             </div>
           {% endfor %}
         </div>
@@ -123,59 +202,109 @@
     </div>
   </div>
 
-  <!-- Food Waste Risk & Mitigation Advice -->
-  <div class="card border-0 shadow-sm rounded-4 p-4 bg-white mb-4">
-    <div class="d-flex justify-content-between align-items-center mb-3">
-      <div>
-        <h5 class="fw-bold mb-0"><i class="fa-solid fa-recycle text-success me-2"></i> Food Spoilage & Waste Mitigation Engine</h5>
-        <small class="text-muted">Proactive preparation adjustments to save canteen expenses</small>
-      </div>
-      <span class="badge bg-success-subtle text-success px-3 py-2 rounded-pill fw-bold">
-        Est. Prevented Waste: ₹{{ "%.2f"|format(waste_analysis.estimated_savings) }}
-      </span>
-    </div>
-
-    {% if waste_analysis.alerts %}
-      <div class="row g-3">
-        {% for alert in waste_analysis.alerts %}
-          <div class="col-md-6">
-            <div class="p-3 border rounded-3 bg-light">
-              <div class="d-flex justify-content-between align-items-start mb-2">
-                <div>
-                  <span class="badge {% if alert.risk_level == 'HIGH' %}bg-danger{% else %}bg-warning text-dark{% endif %} rounded-pill mb-1">
-                    {{ alert.risk_level }} RISK
-                  </span>
-                  <h6 class="fw-bold mb-0">{{ alert.name }}</h6>
-                </div>
-                <span class="text-danger fw-bold small">Risk: ₹{{ "%.2f"|format(alert.potential_loss) }}</span>
-              </div>
-              <p class="text-muted small mb-0">
-                <b>AI Action:</b> {{ alert.action_recommendation }}
-              </p>
+  <!-- Row 3: Kitchen Workload + Inventory Recommendations + Customer Sentiment Snapshot -->
+  <div class="row g-4 mb-4">
+    <div class="col-lg-4">
+      <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h5 class="fw-bold mb-0"><i class="fa-solid fa-fire-burner text-danger me-2"></i> Kitchen Workload</h5>
+          <span class="badge bg-{{ queue_status.badge_class }} rounded-pill">{{ queue_status.congestion_level }}</span>
+        </div>
+        <div class="row g-2 text-center mb-3">
+          <div class="col-4">
+            <div class="p-2 bg-light rounded-3 border">
+              <div class="text-muted" style="font-size: 0.7rem;">Active Queue</div>
+              <div class="fw-bold fs-5">{{ queue_status.active_orders_count }}</div>
             </div>
           </div>
-        {% endfor %}
+          <div class="col-4">
+            <div class="p-2 bg-light rounded-3 border">
+              <div class="text-muted" style="font-size: 0.7rem;">Est. Clear</div>
+              <div class="fw-bold fs-5">{{ queue_status.est_queue_wait_mins }}m</div>
+            </div>
+          </div>
+          <div class="col-4">
+            <div class="p-2 bg-light rounded-3 border">
+              <div class="text-muted" style="font-size: 0.7rem;">Prep MAE</div>
+              <div class="fw-bold fs-5">{{ queue_status.actual_vs_predicted_mae or 'N/A' }}</div>
+            </div>
+          </div>
+        </div>
+        <div class="small text-muted mb-2"><b>Rebalance Advice:</b> {{ queue_status.recommendation }}</div>
+        {% if queue_status.workload_by_category %}
+          <div class="small fw-semibold mb-1">Active Station Queue:</div>
+          {% for wl in queue_status.workload_by_category %}
+            <div class="d-flex justify-content-between small border-bottom py-1">
+              <span>{{ wl.category }}</span>
+              <span class="fw-bold">{{ wl.qty }} portions</span>
+            </div>
+          {% endfor %}
+        {% endif %}
       </div>
-    {% else %}
-      <div class="alert alert-success border-0 rounded-3 mb-0">
-        <i class="fa-solid fa-check-circle me-2"></i> Zero high-risk food wastage detected for current stock rotation.
-      </div>
-    {% endif %}
-  </div>
-
-  <!-- Real-Time Smart Food Rescue Impact Dashboard -->
-  <div class="card border-0 shadow-sm rounded-4 p-4 bg-white" style="border-left: 6px solid #f97316 !important;">
-    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-      <div>
-        <h5 class="fw-bold mb-0"><i class="fa-solid fa-bolt text-warning me-2"></i> Real-Time Food Rescue & Cancellation Impact</h5>
-        <small class="text-muted">Direct tracking of cancelled prepared meals converted into resold rescue deals</small>
-      </div>
-      <span class="badge bg-warning text-dark rounded-pill px-3 py-2 fw-bold">
-        <i class="fa-solid fa-leaf me-1"></i> {{ rescue_kpis.food_waste_saved_kg }} kg Waste Avoided
-      </span>
     </div>
 
-    <div class="row g-3 text-center">
+    <div class="col-lg-4">
+      <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h5 class="fw-bold mb-0"><i class="fa-solid fa-boxes-stacked text-warning me-2"></i> Inventory Reorders</h5>
+          <a href="{{ url_for('admin.inventory_manage') }}" class="btn btn-sm btn-outline-dark rounded-pill">Manage</a>
+        </div>
+        {% if inv_data.ai_recommendations %}
+          <div class="d-flex flex-column gap-2" style="max-height: 230px; overflow-y: auto;">
+            {% for rec in inv_data.ai_recommendations[:5] %}
+              <div class="p-2 bg-light rounded-3 border small">
+                <span class="badge bg-{{ rec.badge }} me-1">{{ rec.priority }}</span> {{ rec.text }}
+              </div>
+            {% endfor %}
+          </div>
+        {% else %}
+          <div class="alert alert-success small mb-0">All raw materials cover lead-time safety thresholds.</div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="col-lg-4">
+      <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h5 class="fw-bold mb-0"><i class="fa-solid fa-comments text-primary me-2"></i> Sentiment NLP</h5>
+          <a href="{{ url_for('admin.feedback_analytics') }}" class="btn btn-sm btn-outline-primary rounded-pill">Full View</a>
+        </div>
+        <div class="d-flex justify-content-between small mb-2">
+          <span class="text-success fw-bold">Positive: {{ sentiment_summary.positive_pct }}%</span>
+          <span class="text-secondary fw-bold">Neutral: {{ sentiment_summary.neutral_pct }}%</span>
+          <span class="text-danger fw-bold">Negative: {{ sentiment_summary.negative_pct }}%</span>
+        </div>
+        <div class="progress mb-3" style="height: 10px;">
+          <div class="progress-bar bg-success" style="width: {{ sentiment_summary.positive_pct }}%;"></div>
+          <div class="progress-bar bg-secondary" style="width: {{ sentiment_summary.neutral_pct }}%;"></div>
+          <div class="progress-bar bg-danger" style="width: {{ sentiment_summary.negative_pct }}%;"></div>
+        </div>
+        <div class="small fw-semibold mb-1">Admin Action Signals:</div>
+        <ul class="small text-muted ps-3 mb-0">
+          {% for rec in sentiment_summary.admin_recommendations[:3] %}
+            <li>{{ rec }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Row 4: Food Waste Analytics & Food Rescue Performance -->
+  <div class="card border-0 shadow-sm rounded-4 p-4 bg-white mb-4" style="border-left: 6px solid #f97316 !important;">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+      <div>
+        <h5 class="fw-bold mb-0"><i class="fa-solid fa-bolt text-warning me-2"></i> Smart Food Rescue Performance & Surplus Pipeline</h5>
+        <small class="text-muted">Staff-verified circular rescue funnel, conversion rate & proactive waste prevention</small>
+      </div>
+      <div class="d-flex gap-2">
+        {% if pending_safety %}
+          <span class="badge bg-danger rounded-pill px-3 py-2">{{ pending_safety|length }} Awaiting Staff Safety Check</span>
+        {% endif %}
+        <span class="badge bg-success rounded-pill px-3 py-2">Conversion: {{ rescue_kpis.conversion_rate_pct }}%</span>
+      </div>
+    </div>
+
+    <div class="row g-3 text-center mb-3">
       <div class="col-lg-2 col-md-4 col-6">
         <div class="p-3 bg-light rounded-3 border">
           <div class="text-muted small">Meals Resold</div>
@@ -187,19 +316,19 @@
         <div class="p-3 bg-light rounded-3 border">
           <div class="text-muted small">Waste Saved</div>
           <h4 class="fw-bold text-success mb-0">{{ rescue_kpis.food_waste_saved_kg }} kg</h4>
-          <small class="text-muted">Landfill diverted</small>
+          <small class="text-muted">Expired: {{ rescue_kpis.offers_expired_count }}</small>
         </div>
       </div>
       <div class="col-lg-2 col-md-4 col-6">
         <div class="p-3 bg-light rounded-3 border">
           <div class="text-muted small">Valuation Saved</div>
           <h4 class="fw-bold text-dark mb-0">₹{{ "%.2f"|format(rescue_kpis.food_waste_saved_valuation) }}</h4>
-          <small class="text-muted">Original cost</small>
+          <small class="text-muted">Discarded: {{ rescue_kpis.discarded_count }}</small>
         </div>
       </div>
       <div class="col-lg-2 col-md-4 col-6">
         <div class="p-3 bg-light rounded-3 border">
-          <div class="text-muted small">Rescue Resale Rev</div>
+          <div class="text-muted small">Rescue Revenue</div>
           <h4 class="fw-bold text-primary mb-0">₹{{ "%.2f"|format(rescue_kpis.total_rescue_revenue) }}</h4>
           <small class="text-muted">Resold @ 10% off</small>
         </div>
@@ -208,18 +337,149 @@
         <div class="p-3 bg-light rounded-3 border">
           <div class="text-muted small">20% Cancel Fees</div>
           <h4 class="fw-bold text-danger mb-0">₹{{ "%.2f"|format(rescue_kpis.total_cancellation_fees) }}</h4>
-          <small class="text-muted">Canteen retained</small>
+          <small class="text-muted">Retained</small>
         </div>
       </div>
       <div class="col-lg-2 col-md-4 col-6">
         <div class="p-3 bg-light rounded-3 border">
           <div class="text-muted small">80% Refunds</div>
           <h4 class="fw-bold text-info mb-0">₹{{ "%.2f"|format(rescue_kpis.total_refunds_issued) }}</h4>
-          <small class="text-muted">Credited to wallets</small>
+          <small class="text-muted">To wallets</small>
         </div>
       </div>
+    </div>
+
+    {% if waste_analysis.alerts %}
+      <div class="row g-2">
+        {% for alert in waste_analysis.alerts[:4] %}
+          <div class="col-md-6">
+            <div class="p-2 border rounded-3 bg-light small">
+              <span class="badge {% if alert.risk_level == 'HIGH' %}bg-danger{% else %}bg-warning text-dark{% endif %} me-1">{{ alert.risk_level }}</span>
+              <b>{{ alert.name }}</b> (Risk ₹{{ "%.0f"|format(alert.potential_loss) }}): {{ alert.action_recommendation }}
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </div>
+
+  <!-- Row 5: Live Model Performance Monitoring Registry -->
+  <div class="card border-0 shadow-sm rounded-4 p-4 bg-white">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+      <div>
+        <h5 class="fw-bold mb-0"><i class="fa-solid fa-microchip text-dark me-2"></i> Registered AI/ML Model Performance Monitoring</h5>
+        <small class="text-muted">Live metrics, dataset provenance & version lineage from <code>ai/saved_models/registry.json</code></small>
+      </div>
+      <span class="badge bg-dark rounded-pill px-3 py-2">{{ model_registry_data|length }} Active Models</span>
+    </div>
+
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle small mb-0">
+        <thead class="table-light">
+          <tr>
+            <th>Model Key</th>
+            <th>Version</th>
+            <th>Winning Algorithm</th>
+            <th>Dataset Source & Size</th>
+            <th>Evaluated Metrics</th>
+            <th>Baseline Comparison</th>
+            <th>Last Trained</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for key, m in model_registry_data.items() %}
+            <tr>
+              <td class="fw-bold">{{ key }}</td>
+              <td><span class="badge bg-light text-dark border">v{{ m.version }}</span></td>
+              <td>{{ m.algorithm }}</td>
+              <td class="text-muted">
+                <div>{{ m.dataset_info.source }}</div>
+                <small>{{ m.dataset_info.total_panel_rows or m.dataset_info.total_rows or m.dataset_info.total_labelled_samples or m.dataset_info.total_training_rows }} rows</small>
+              </td>
+              <td>
+                {% if m.metrics.r2 is defined %}R²: <b>{{ m.metrics.r2 }}</b> {% endif %}
+                {% if m.metrics.mae is defined %}MAE: <b>{{ m.metrics.mae }}</b> {% endif %}
+                {% if m.metrics.rmse is defined %}RMSE: <b>{{ m.metrics.rmse }}</b> {% endif %}
+                {% if m.metrics.accuracy is defined %}Acc: <b>{{ (m.metrics.accuracy * 100)|round(1) }}%</b> {% endif %}
+                {% if m.metrics.f1_score is defined %}F1: <b>{{ (m.metrics.f1_score * 100)|round(1) }}%</b> {% endif %}
+              </td>
+              <td class="text-muted">
+                {% if m.baseline_metrics %}
+                  {% if m.baseline_metrics.rmse is defined %}Base RMSE: {{ m.baseline_metrics.rmse }}{% endif %}
+                  {% if m.baseline_metrics.mae is defined %}Base MAE: {{ m.baseline_metrics.mae }}{% endif %}
+                  {% if m.baseline_metrics.f1_score is defined %}Base F1: {{ (m.baseline_metrics.f1_score * 100)|round(1) }}%{% endif %}
+                  {% if m.baseline_metrics.sentiment_f1 is defined %}Base F1: {{ (m.baseline_metrics.sentiment_f1 * 100)|round(1) }}%{% endif %}
+                {% endif %}
+              </td>
+              <td class="text-muted">{{ m.trained_at }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
   </div>
 
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  // 1. Actual vs Predicted Daily Demand Chart
+  const avpCtx = document.getElementById('actual-vs-pred-chart');
+  if (avpCtx) {
+    new Chart(avpCtx, {
+      type: 'bar',
+      data: {
+        labels: [{% for row in actual_vs_pred %}'{{ row.date }}',{% endfor %}],
+        datasets: [
+          {
+            label: 'Actual Orders (Units)',
+            data: [{% for row in actual_vs_pred %}{{ row.actual_units }},{% endfor %}],
+            backgroundColor: '#E23744',
+            borderRadius: 6
+          },
+          {
+            label: 'AI Forecasted (Units)',
+            data: [{% for row in actual_vs_pred %}{{ row.predicted_units }},{% endfor %}],
+            backgroundColor: '#3B82F6',
+            borderRadius: 6
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { position: 'bottom' } },
+        scales: { y: { beginAtZero: true } }
+      }
+    });
+  }
+
+  // 2. Predicted Crowd Density Line/Bar Chart
+  const crowdCtx = document.getElementById('crowd-density-chart');
+  if (crowdCtx) {
+    new Chart(crowdCtx, {
+      type: 'line',
+      data: {
+        labels: [{% for s in crowd_schedule %}'{{ s.time_slot.split(" - ")[0] }}',{% endfor %}],
+        datasets: [{
+          label: 'Predicted Occupancy %',
+          data: [{% for s in crowd_schedule %}{{ s.occupancy_pct }},{% endfor %}],
+          borderColor: '#F59E0B',
+          backgroundColor: 'rgba(245, 158, 11, 0.16)',
+          fill: true,
+          tension: 0.35,
+          borderWidth: 2.5,
+          pointRadius: 3
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { position: 'bottom' } },
+        scales: { y: { beginAtZero: true, max: 100, ticks: { callback: v => `${v}%` } } }
+      }
+    });
+  }
+});
+</script>
 {% endblock %}

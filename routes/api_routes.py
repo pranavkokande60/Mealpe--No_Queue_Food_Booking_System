@@ -1,13 +1,32 @@
 import datetime
+import functools
 from flask import Blueprint, request, jsonify, session
 from database.db import query_db, execute_db
 from ai.chatbot import canteen_bot
+from ai.recommendation import recommendation_engine
+from ai.prep_time_prediction import prep_time_predictor
+from ai.model_registry import model_registry
 from services.order_service import order_service
 from services.seat_service import seat_service
 from services.notification_service import notification_service
 from config import Config
 
 api_bp = Blueprint('api', __name__, url_prefix='/api')
+
+
+def api_role_required(allowed_roles):
+    def decorator(view):
+        @functools.wraps(view)
+        def wrapped(*args, **kwargs):
+            user_id = session.get('user_id')
+            if not user_id:
+                return jsonify({"success": False, "error": "Authentication required"}), 401
+            role = session.get('user_role', 'student')
+            if role not in allowed_roles:
+                return jsonify({"success": False, "error": "Forbidden: insufficient role permissions"}), 403
+            return view(*args, **kwargs)
+        return wrapped
+    return decorator
 
 @api_bp.route('/chat', methods=['POST'])
 def chat():
@@ -23,14 +42,28 @@ def chat():
 
 @api_bp.route('/cart/prep-time', methods=['POST'])
 def get_cart_prep_time():
-    """Calculates live estimated prep time for items in cart"""
-    data = request.get_json() or {}
-    item_ids = data.get('item_ids', [])
-    prep_info = order_service.calculate_smart_prep_time(item_ids)
+    """Calculates live AI estimated prep time & queue congestion for items in cart"""
+    data = request.get_json(silent=True) or {}
+    item_specs = data.get('items') or data.get('item_ids', [])
+    prep_info = order_service.calculate_smart_prep_time(item_specs)
     return jsonify({
         "prep_minutes": prep_info['prep_minutes'],
         "pickup_time_str": prep_info['pickup_time_str'],
-        "active_queue": prep_info['active_queue_count']
+        "active_queue": prep_info['active_queue_count'],
+        "congestion_level": prep_info.get('congestion_level', 'LOW'),
+    })
+
+
+@api_bp.route('/recommendations/similar/<int:food_id>')
+def get_similar_recommendations(food_id):
+    """Returns TF-IDF content-similar dishes and frequently co-ordered combos."""
+    similar = recommendation_engine.get_similar_items(food_id, limit=4)
+    combos = recommendation_engine.get_frequently_bought_together(food_id, limit=3)
+    return jsonify({
+        "success": True,
+        "food_id": food_id,
+        "similar_items": similar,
+        "frequently_bought_together": combos,
     })
 
 @api_bp.route('/cart/validate-coupon', methods=['POST'])
@@ -63,16 +96,22 @@ def validate_coupon():
 
 @api_bp.route('/order/status/<int:order_id>')
 def get_order_status(order_id):
-    """Returns real-time status of an order for live tracking polling"""
-    order = query_db("SELECT id, order_number, order_status, estimated_prep_time, pickup_time, updated_at FROM orders WHERE id = %s", (order_id,), one=True)
+    """Returns real-time status of an order for live tracking polling (owner or staff/admin)."""
+    user_id = session.get('user_id')
+    if not user_id:
+        return jsonify({"error": "Authentication required"}), 401
+    order = query_db("SELECT id, student_id, order_number, order_status, estimated_prep_time, actual_prep_minutes, pickup_time, updated_at FROM orders WHERE id = %s", (order_id,), one=True)
     if not order:
         return jsonify({"error": "Not found"}), 404
+    if int(order['student_id']) != int(user_id) and session.get('user_role') not in ('staff', 'admin'):
+        return jsonify({"error": "Unauthorized"}), 403
 
     return jsonify({
         "order_id": order['id'],
         "order_number": order['order_number'],
         "status": order['order_status'],
         "prep_time": order['estimated_prep_time'],
+        "actual_prep_minutes": order.get('actual_prep_minutes'),
         "pickup_time": order['pickup_time']
     })
 
@@ -124,8 +163,9 @@ def mark_notifications_read():
     return jsonify({"success": True})
 
 @api_bp.route('/kitchen/live-orders')
+@api_role_required(['staff', 'admin'])
 def kitchen_live_orders():
-    """Returns live JSON list of active kitchen orders for KDS polling"""
+    """Returns live JSON list of active kitchen orders & queue metrics for authorized KDS polling."""
     orders = query_db("""
         SELECT o.id, o.order_number, o.order_status, o.created_at, o.estimated_prep_time,
                o.special_instructions, o.is_rescue_order, o.collection_pin, u.name as student_name,
@@ -135,10 +175,18 @@ def kitchen_live_orders():
         JOIN order_items oi ON o.id = oi.order_id
         JOIN food_items f ON oi.food_id = f.id
         WHERE o.order_status IN ('PLACED', 'ACCEPTED', 'PREPARING', 'READY')
-        GROUP BY o.id
+        GROUP BY o.id, u.name
         ORDER BY o.created_at ASC
     """) or []
-    return jsonify({"orders": orders})
+    queue_status = prep_time_predictor.get_queue_status_and_recommendations()
+    return jsonify({"orders": orders, "queue_status": queue_status})
+
+
+@api_bp.route('/admin/ai-metrics')
+@api_role_required(['admin'])
+def admin_ai_metrics():
+    """Returns versioned AI model metrics and registry metadata for admin monitoring."""
+    return jsonify({"success": True, "models": model_registry.list_all_models()})
 
 @api_bp.route('/rescue/active-offers')
 def get_active_rescue_offers():

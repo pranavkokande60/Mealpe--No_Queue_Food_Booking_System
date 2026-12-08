@@ -24,6 +24,13 @@ def dashboard():
     
     # 2. AI Recommended Items
     ai_picks = recommendation_engine.get_recommendations_for_user(user_id, limit=6)
+
+    # 2b. Frequently Bought Together & Similar Suggestions based on top pick
+    combo_suggestions = []
+    if ai_picks:
+        combo_suggestions = recommendation_engine.get_frequently_bought_together(ai_picks[0]['id'], limit=3)
+        if not combo_suggestions:
+            combo_suggestions = recommendation_engine.get_similar_items(ai_picks[0]['id'], limit=3)
     
     # 3. Trending / Bestsellers
     popular_items = recommendation_engine.get_trending_items(limit=6)
@@ -65,6 +72,7 @@ def dashboard():
         upcoming_seats=upcoming_seats,
         crowd_status=crowd_status,
         rescue_offers=rescue_offers,
+        combo_suggestions=combo_suggestions,
         now=datetime.datetime.now()
     )
 
@@ -415,15 +423,18 @@ def feedback():
             flash('Please write a brief feedback comment.', 'warning')
             return redirect(url_for('student.feedback'))
 
-        # NLP Aspect & Sentiment Analysis
-        aspect, sentiment = feedback_analyzer.analyze_text(comment, rating)
+        # NLP Aspect & Sentiment Analysis (multi-aspect + primary aspect)
+        nlp_res = feedback_analyzer.analyze_detailed(comment, rating)
+        aspect = nlp_res['primary_aspect']
+        sentiment = nlp_res['sentiment']
 
         execute_db("""
             INSERT INTO feedback (student_id, order_id, rating, aspect, sentiment, comment, created_at)
             VALUES (%s, %s, %s, %s, %s, %s, NOW())
         """, (user_id, order_id if order_id else None, rating, aspect, sentiment, comment))
 
-        flash('Thank you for your valuable feedback! Our kitchen team appreciates it.', 'success')
+        detected_str = ", ".join(nlp_res['aspects_detected'])
+        flash(f'Thank you for your feedback! Detected aspects: {detected_str} ({sentiment}).', 'success')
         return redirect(url_for('student.feedback'))
 
     # Query student recent orders to link feedback

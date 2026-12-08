@@ -1,0 +1,514 @@
+{
+  "generated_at": "2026-12-08T11:05:34",
+  "database_backend": "postgres",
+  "models": {
+    "demand_forecasting": {
+      "version": "2.1.0",
+      "algorithm": "RandomForestRegressor",
+      "hyperparameters": {
+        "n_estimators": 140,
+        "max_depth": 8,
+        "min_samples_leaf": 3
+      },
+      "dataset_info": {
+        "source": "hybrid_real_plus_bootstrap",
+        "real_days": 10,
+        "real_order_item_rows": 39,
+        "total_panel_rows": 1500,
+        "date_start": "2026-10-10",
+        "date_end": "2026-12-08",
+        "note": "Active DB has 10 order days (<14); sparse gaps bootstrapped transparently",
+        "train_rows": 1200,
+        "test_rows": 300,
+        "train_dates": 48,
+        "test_dates": 12
+      },
+      "metrics": {
+        "algorithm": "RandomForestRegressor",
+        "hyperparameters": {
+          "n_estimators": 140,
+          "max_depth": 8,
+          "min_samples_leaf": 3
+        },
+        "cv_rmse": 0.8947,
+        "r2": 0.9377,
+        "mae": 0.3995,
+        "rmse": 0.6225,
+        "mape": 10.29
+      },
+      "baseline_metrics": {
+        "algorithm": "Baseline RandomForestRegressor (5 static features)",
+        "r2": 0.9422,
+        "mae": 0.3876,
+        "rmse": 0.5995,
+        "mape": 9.94
+      },
+      "model_comparison": [
+        {
+          "algorithm": "RandomForestRegressor",
+          "hyperparameters": {
+            "n_estimators": 140,
+            "max_depth": 8,
+            "min_samples_leaf": 3
+          },
+          "cv_rmse": 0.8947,
+          "r2": 0.9377,
+          "mae": 0.3995,
+          "rmse": 0.6225,
+          "mape": 10.29
+        },
+        {
+          "algorithm": "GradientBoostingRegressor",
+          "hyperparameters": {
+            "n_estimators": 100,
+            "learning_rate": 0.05,
+            "max_depth": 3
+          },
+          "cv_rmse": 0.8723,
+          "r2": 0.9237,
+          "mae": 0.4298,
+          "rmse": 0.6892,
+          "mape": 11.15
+        },
+        {
+          "algorithm": "HistGradientBoostingRegressor",
+          "hyperparameters": {
+            "max_iter": 120,
+            "learning_rate": 0.05,
+            "max_depth": 4
+          },
+          "cv_rmse": 0.8909,
+          "r2": 0.9328,
+          "mae": 0.4157,
+          "rmse": 0.6468,
+          "mape": 11.12
+        }
+      ],
+      "feature_importances": {
+        "lag_7d": 0.6012,
+        "is_weekend": 0.1304,
+        "rolling_7d_std": 0.0674,
+        "rolling_14d_mean": 0.0499,
+        "rolling_7d_mean": 0.0373,
+        "price": 0.0363,
+        "available_stock": 0.0246,
+        "day_of_week": 0.0169,
+        "lag_1d": 0.01,
+        "dow_sin": 0.0079,
+        "lag_3d": 0.007,
+        "day_of_month": 0.0051,
+        "food_id": 0.0021,
+        "prep_time_minutes": 0.0017,
+        "category_id": 0.0011,
+        "dow_cos": 0.0005,
+        "month": 0.0005,
+        "advance_bookings": 0.0003,
+        "is_veg": 0.0,
+        "is_holiday": 0.0,
+        "is_exam": 0.0,
+        "calendar_multiplier": 0.0
+      },
+      "residual_std": 0.613
+    },
+    "crowd_prediction": {
+      "version": "2.1.0",
+      "algorithm": "GradientBoostingClassifier",
+      "dataset_info": {
+        "source": "real_db_observed_timestamps",
+        "observed_orders_used": 67,
+        "observed_days": 10,
+        "observed_slot_rows": 220,
+        "prior_rows_added": 0,
+        "total_rows": 220,
+        "note": "Evaluated strictly on real observed order/booking slot rows"
+      },
+      "metrics": {
+        "algorithm": "GradientBoostingClassifier",
+        "accuracy": 0.9773,
+        "precision": 0.9771,
+        "recall": 0.9773,
+        "f1_score": 0.9765,
+        "confusion_matrix": [
+          [
+            205,
+            1,
+            0,
+            0
+          ],
+          [
+            1,
+            5,
+            0,
+            0
+          ],
+          [
+            1,
+            1,
+            2,
+            0
+          ],
+          [
+            0,
+            0,
+            1,
+            3
+          ]
+        ],
+        "labels": [
+          "LOW",
+          "MEDIUM",
+          "HIGH",
+          "VERY HIGH"
+        ]
+      },
+      "baseline_metrics": {
+        "algorithm": "Baseline RandomForestClassifier (6 features)",
+        "accuracy": 0.8909,
+        "precision": 0.8739,
+        "recall": 0.8909,
+        "f1_score": 0.8823,
+        "confusion_matrix": [
+          [
+            196,
+            4,
+            3,
+            3
+          ],
+          [
+            6,
+            0,
+            0,
+            0
+          ],
+          [
+            4,
+            0,
+            0,
+            0
+          ],
+          [
+            4,
+            0,
+            0,
+            0
+          ]
+        ],
+        "labels": [
+          "LOW",
+          "MEDIUM",
+          "HIGH",
+          "VERY HIGH"
+        ]
+      },
+      "observed_only_fit": {
+        "sample_count": 220,
+        "accuracy": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1_score": 1.0
+      },
+      "model_comparison": [
+        {
+          "algorithm": "RandomForestClassifier",
+          "accuracy": 0.95,
+          "precision": 0.9417,
+          "recall": 0.95,
+          "f1_score": 0.9411,
+          "confusion_matrix": [
+            [
+              206,
+              0,
+              0,
+              0
+            ],
+            [
+              4,
+              2,
+              0,
+              0
+            ],
+            [
+              2,
+              2,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              3,
+              1
+            ]
+          ],
+          "labels": [
+            "LOW",
+            "MEDIUM",
+            "HIGH",
+            "VERY HIGH"
+          ]
+        },
+        {
+          "algorithm": "GradientBoostingClassifier",
+          "accuracy": 0.9773,
+          "precision": 0.9771,
+          "recall": 0.9773,
+          "f1_score": 0.9765,
+          "confusion_matrix": [
+            [
+              205,
+              1,
+              0,
+              0
+            ],
+            [
+              1,
+              5,
+              0,
+              0
+            ],
+            [
+              1,
+              1,
+              2,
+              0
+            ],
+            [
+              0,
+              0,
+              1,
+              3
+            ]
+          ],
+          "labels": [
+            "LOW",
+            "MEDIUM",
+            "HIGH",
+            "VERY HIGH"
+          ]
+        },
+        {
+          "algorithm": "LogisticRegression",
+          "accuracy": 0.9636,
+          "precision": 0.9551,
+          "recall": 0.9636,
+          "f1_score": 0.957,
+          "confusion_matrix": [
+            [
+              206,
+              0,
+              0,
+              0
+            ],
+            [
+              4,
+              2,
+              0,
+              0
+            ],
+            [
+              1,
+              1,
+              1,
+              1
+            ],
+            [
+              0,
+              0,
+              1,
+              3
+            ]
+          ],
+          "labels": [
+            "LOW",
+            "MEDIUM",
+            "HIGH",
+            "VERY HIGH"
+          ]
+        }
+      ]
+    },
+    "recommendation": {
+      "status": "evaluated",
+      "protocol": "leave_last_order_out",
+      "k": 5,
+      "evaluated_users": 7,
+      "baseline": {
+        "algorithm": "Popularity Baseline",
+        "precision_at_5": 0.1143,
+        "recall_at_5": 0.2619,
+        "ndcg_at_5": 0.1764
+      },
+      "improved": {
+        "algorithm": "Hybrid TF-IDF + SVD Collaborative Filtering",
+        "precision_at_5": 0.2,
+        "recall_at_5": 0.5714,
+        "ndcg_at_5": 0.5023
+      }
+    },
+    "sentiment_analysis": {
+      "version": "2.2.0",
+      "algorithm": "Sentiment: TF-IDF (Word+Char) + LogisticRegression | Aspect: TF-IDF (Word+Char) + LogisticRegression",
+      "dataset_info": {
+        "source": "labelled_benchmark_dataset",
+        "benchmark_file": "ai/datasets/sentiment_eval_benchmark.json",
+        "total_labelled_samples": 120,
+        "cv_protocol": "5-fold StratifiedKFold"
+      },
+      "metrics": {
+        "algorithm": "Sentiment: TF-IDF (Word+Char) + LogisticRegression | Aspect: TF-IDF (Word+Char) + LogisticRegression",
+        "accuracy": 0.8833,
+        "precision": 0.89,
+        "recall": 0.8833,
+        "f1_score": 0.8834,
+        "confusion_matrix": [
+          [
+            39,
+            0,
+            7
+          ],
+          [
+            3,
+            25,
+            2
+          ],
+          [
+            1,
+            1,
+            42
+          ]
+        ],
+        "labels": [
+          "POSITIVE",
+          "NEUTRAL",
+          "NEGATIVE"
+        ],
+        "aspect_accuracy": 0.8917,
+        "aspect_f1": 0.8916,
+        "aspect_confusion_matrix": [
+          [
+            20,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1
+          ],
+          [
+            2,
+            14,
+            0,
+            0,
+            0,
+            0,
+            1
+          ],
+          [
+            0,
+            0,
+            16,
+            0,
+            0,
+            1,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            16,
+            0,
+            0,
+            1
+          ],
+          [
+            1,
+            0,
+            0,
+            0,
+            14,
+            1,
+            0
+          ],
+          [
+            1,
+            0,
+            3,
+            0,
+            0,
+            12,
+            0
+          ],
+          [
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            15
+          ]
+        ]
+      },
+      "baseline_metrics": {
+        "algorithm": "Legacy Keyword & Word-Set Matching Baseline",
+        "sentiment_accuracy": 0.725,
+        "sentiment_precision": 0.7581,
+        "sentiment_recall": 0.725,
+        "sentiment_f1": 0.7314,
+        "aspect_accuracy": 0.9,
+        "aspect_f1": 0.8999
+      },
+      "model_comparison": [
+        {
+          "model": "Baseline Keyword Matching",
+          "sentiment_f1": 0.7314,
+          "aspect_f1": 0.8999
+        },
+        {
+          "model": "TF-IDF + LogisticRegression",
+          "sentiment_f1": 0.8834,
+          "aspect_f1": 0.8916
+        },
+        {
+          "model": "TF-IDF + LinearSVC",
+          "sentiment_f1": 0.8916,
+          "aspect_f1": 0.9
+        }
+      ]
+    },
+    "prep_time_prediction": {
+      "version": "2.0.0",
+      "algorithm": "GradientBoostingRegressor",
+      "dataset_info": {
+        "source": "hybrid_observed_plus_queue_calibration",
+        "observed_completed_orders": 0,
+        "total_training_rows": 240
+      },
+      "metrics": {
+        "algorithm": "GradientBoostingRegressor",
+        "mae": 1.228,
+        "r2": 0.9379
+      },
+      "baseline_metrics": {
+        "algorithm": "Legacy Queue Heuristic",
+        "mae": 2.96
+      }
+    },
+    "food_rescue": {
+      "total_cancelled_orders": 36,
+      "total_cancellation_fees": 379.69,
+      "total_refunds_issued": 1845.4,
+      "total_offers_created": 22,
+      "total_meals_resold": 16,
+      "offers_claimed_count": 15,
+      "offers_expired_count": 7,
+      "pending_safety_count": 0,
+      "discarded_count": 0,
+      "conversion_rate_pct": 68.2,
+      "total_rescue_revenue": 792.0,
+      "food_waste_saved_valuation": 880.0,
+      "food_waste_saved_kg": 5.6
+    }
+  }
+}

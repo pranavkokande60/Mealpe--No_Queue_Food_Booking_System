@@ -15,7 +15,10 @@
     </div>
     
     <!-- Scoreboard Badges -->
-    <div class="d-flex gap-2">
+    <div class="d-flex gap-2 flex-wrap">
+      <span class="badge bg-{{ queue_status.badge_class }} rounded-pill px-3 py-2 fs-6">
+        Queue: <b>{{ queue_status.congestion_level }}</b> (~{{ queue_status.est_queue_wait_mins }}m)
+      </span>
       <span class="badge bg-primary rounded-pill px-3 py-2 fs-6">
         Placed: <b>{{ placed_count }}</b>
       </span>
@@ -27,6 +30,43 @@
       </span>
     </div>
   </div>
+
+  <!-- Staff Food Safety Confirmation Gate for Food Rescue Offers -->
+  {% if pending_safety_offers %}
+    <div class="card border-danger border-2 shadow-sm rounded-4 p-4 bg-white mb-4">
+      <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <div>
+          <span class="badge bg-danger rounded-pill px-3 py-1 fw-bold"><i class="fa-solid fa-shield-halved me-1"></i> Food Safety Verification Required</span>
+          <h5 class="fw-bold mb-0 mt-1">Cancelled Prepared Meals Awaiting Hygiene Sign-Off</h5>
+          <small class="text-muted">Authorized staff must verify food temperature/condition before publishing to students</small>
+        </div>
+      </div>
+      <div class="row g-3">
+        {% for po in pending_safety_offers %}
+          <div class="col-md-6">
+            <div class="p-3 bg-light rounded-4 border">
+              <div class="d-flex justify-content-between align-items-center mb-2">
+                <div class="fw-bold">{{ po.food_name }} ({{ po.quantity_available }}x)</div>
+                <span class="badge bg-info text-dark">Claim Prob: {{ (po.predicted_claim_prob * 100)|int }}%</span>
+              </div>
+              <div class="small text-muted mb-2">
+                From Order #{{ po.order_number }} • Rescue Price: ₹{{ "%.2f"|format(po.rescue_price) }} • Recommended Window: {{ po.recommended_window_minutes }} mins
+              </div>
+              <form action="{{ url_for('staff.verify_rescue_safety', offer_id=po.id) }}" method="POST" class="d-flex gap-2 flex-wrap">
+                <input type="text" name="safety_notes" class="form-control form-control-sm" placeholder="Optional temp/freshness note">
+                <button type="submit" name="action" value="approve" class="btn btn-success btn-sm rounded-pill px-3 fw-bold">
+                  <i class="fa-solid fa-check me-1"></i> Verify Safe & Publish
+                </button>
+                <button type="submit" name="action" value="discard" class="btn btn-outline-danger btn-sm rounded-pill px-3">
+                  Discard (Unsafe)
+                </button>
+              </form>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  {% endif %}
 
   <!-- Orders Columns Grid -->
   {% if orders %}

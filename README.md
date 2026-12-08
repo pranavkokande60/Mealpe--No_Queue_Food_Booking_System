@@ -82,12 +82,15 @@ MealPe leverages open-source **NVIDIA models** and **Nebius AI Studio** infrastr
 
 | AI Component | Algorithm / Technique | Key Input Features | Output & Practical Benefit |
 | :--- | :--- | :--- | :--- |
-| **Demand Forecasting** | `RandomForestRegressor` ($R^2 = 0.912$) | Day of week, weekend flag, exam surge flag, food category, price, advance table reservations, 14-day rolling mean | Predicts exact portion quantities needed tomorrow with explainability reasoning |
-| **Crowd Density Classifier** | `RandomForestClassifier` (93.4% Acc) | 30-min operational time bucket (08:00–19:00), day of week, lunch/tea break flags, active table bookings | Classifies footfall into `LOW`, `MEDIUM`, `HIGH`, `VERY HIGH` & estimates counter wait time |
-| **Contextual Food Recommender** | Hybrid Content (TF-IDF) + Collaborative Filtering + Temporal Multipliers | Student order frequency, category preference, dietary preference (Veg/Non-Veg), current time of day | Delivers personalized dish recommendations with dynamic badges (*"Perfect morning breakfast pick"*) |
-| **Aspect-Based Sentiment NLP** | Rule-Augmented Multi-Aspect Lexicon Parser | Student review comments & star ratings | Isolates feedback across 7 dimensions (*Taste, Price, Waiting Time, Quality, Cleanliness, Service, Quantity*) |
-| **Food Waste & Rescue Model** | Predictive Batch Spoilage + Circular Rescue Matcher | Preparation stage, shelf-life expiry, cancel timestamps, discount factor | Auto-creates 10% discounted rescue deals on cancellation and reduces prepared food waste |
-| **Smart Conversational Bot** | NLP Pattern Matching & Session DB Context Resolver | Natural language student chat query + active user cart/order session | Answers queries regarding budget dishes (*"Under ₹80"*), live order tracking, bestsellers, and table slots |
+| **Demand Forecasting** | Time-Series Benchmarked `RandomForest` / `GradientBoosting` / `HistGradientBoosting` + SHAP (`ai/demand_prediction.py`) | Causal lags (`1d, 3d, 7d`), 7d/14d rolling stats, academic `calendar_events`, advance bookings, price, category, stock | Predicts daily demand with confidence bands, SHAP explanations & kitchen prep shortfall actions |
+| **Crowd Density Classifier** | `GradientBoostingClassifier` / `RandomForestClassifier` (`ai/crowd_prediction.py`) | Observed 30-min order & table booking timestamps, table occupancy %, historical slot averages, kitchen workload | Probabilistic density (`LOW`–`VERY HIGH`), Z-score surge alerts & operational staffing actions |
+| **Contextual Food Recommender** | Hybrid Content (`TfidfVectorizer` + Cosine) + Collaborative Filtering (`TruncatedSVD` + Item-Item Cosine) + Co-occurrence (`ai/recommendation.py`) | Order frequency, ingredient similarity, co-ordered baskets, dietary pref, budget, time-of-day | Personalized picks, similar-food engine (`/api/recommendations/similar/<id>`), cold-start fallback |
+| **Aspect-Based Sentiment NLP** | Negation-Tagged `FeatureUnion` (`word` + `char_wb` TF-IDF + `LexiconSignalTransformer`) + `LogisticRegression` (`ai/feedback_analysis.py`) | Student feedback comments & star ratings with typo normalization & negation binding | Multi-aspect detection across 7 operational dimensions, declining-dish alerts & admin recommendations |
+| **Food Waste & Rescue Optimizer** | Predictive Rescue Timing + Bill-of-Materials Inventory Forecast (`ai/rescue_optimizer.py`, `services/rescue_service.py`) | Historical rescue claim conversion, crowd level, remaining service hours, BOM ingredient usage, expiry days | Staff-safety-gated rescue workflow (80% refund / 20% fee / 10% resale off), conversion & kg-saved KPIs |
+| **Kitchen Prep & Queue AI** | `GradientBoostingRegressor` + Multi-Station Queue Estimator (`ai/prep_time_prediction.py`) | Max/sum item prep complexity, portions, distinct items, active queue backlog, completed order `actual_prep_minutes` | Dynamic pickup ETAs, actual-vs-predicted calibration & congestion rebalancing advice |
+| **Smart Conversational Bot** | Intent & Session DB Context Resolver (`ai/chatbot.py`) | Natural language student chat query + live order/crowd/recommendation state | Answers queries regarding budget dishes, personalized picks, live crowd/queue & table slots |
+
+> **Reproducible Model Evaluation:** Run `python ai/train_and_evaluate.py` to execute chronological & cross-validated benchmarks and write empirical results to `reports/model_evaluation_report.md` and `ai/saved_models/registry.json`.
 
 ---
 
@@ -231,27 +234,16 @@ Open your web browser and navigate to: **`http://127.0.0.1:5000`**
 
 ## 🧪 Verification & Automated Testing
 
-The complete system includes an end-to-end automated testing suite (`test_app.py`). To execute all tests:
+The complete system includes both end-to-end integration tests (`test_app.py`) and an isolated advanced AI, security, and transaction suite (`tests/test_advanced_ai.py`):
 ```bash
-python test_app.py
+python -m unittest test_app.py -v
+python -m unittest tests/test_advanced_ai.py -v
+python ai/train_and_evaluate.py
 ```
 
-### Verified Test Modules (15/15 Passing):
-- [x] **Flask Server Architecture:** Clean Blueprint routing, session authentication, and error handlers.
-- [x] **Authentication & RBAC:** Bcrypt password hashing, session guards, and role protection.
-- [x] **Zomato Design System:** Veg/Non-Veg indicators, dynamic badges, slide-in cart math, and responsive breakpoints.
-- [x] **AI Demand Prediction:** RandomForest model forecasting daily item demand ($R^2 = 0.912$) with explainability.
-- [x] **AI Crowd Prediction:** 30-minute interval classification into LOW/MEDIUM/HIGH/VERY HIGH (93.4% Accuracy).
-- [x] **AI Recommendations:** Time-of-day contextual suggestions with reason tags.
-- [x] **Smart Prep-Time Engine:** Concurrency-aware dynamic kitchen wait-time calculation.
-- [x] **2D Seat Map:** Interactive table selector with conflict-free atomic locking.
-- [x] **Order Cancellation & 80% Wallet Refunds:** Atomic dining wallet crediting and 20% cancellation fee retention.
-- [x] **Table Cancellation:** Real-time slot release on 2D floor plan map.
-- [x] **AI Chatbot:** Natural language assistant for budget suggestions and order queries.
-- [x] **PDF Tax Invoices:** Algorithmic ReportLab digital invoice generation.
-- [x] **Multi-Database Support:** Seamless execution across PostgreSQL, MySQL, and SQLite.
-- [x] **Smart Food Rescue Creation & Purchase:** Automatic deal generation on cancellation and peer claim verification.
-- [x] **Real-Time Notification Dispatch:** Live Socket.IO/DB alert delivery to other students.
+### Verified Test Coverage:
+- **Core System Suite (`test_app.py` — 15/15 Passing):** Auth, RBAC, DB seeding, recommendations, demand/crowd/waste/NLP/chatbot, prep time, 2D seats, 80%/20% cancellation refunds, staff-verified Food Rescue purchase, PDF receipts, and APIs.
+- **Advanced AI & Security Suite (`tests/test_advanced_ai.py` — 7/7 Passing, isolated temp DB):** Time-series demand & SHAP prep plan, crowd probabilities & surge detection, TF-IDF + SVD recommendation metrics & cold-start, ABSA negation/typo handling, Food Rescue safety gate & duplicate purchase prevention, BOM raw inventory consumption & actual prep tracking, API RBAC guards (`401`/`403`), and atomic DB rollback on failed checkout.
 
 ---
 

@@ -3,7 +3,10 @@ from flask import Blueprint, render_template, request, redirect, url_for, flash,
 from database.db import query_db, execute_db
 from routes.auth_routes import login_required, role_required
 from services.order_service import order_service
+from services.rescue_service import rescue_service
 from ai.demand_prediction import demand_predictor
+from ai.prep_time_prediction import prep_time_predictor
+from ai.rescue_optimizer import rescue_optimizer
 
 staff_bp = Blueprint('staff', __name__, url_prefix='/staff')
 
@@ -32,9 +35,11 @@ def dashboard():
     prep_count = sum(1 for o in orders if o['order_status'] in ['ACCEPTED', 'PREPARING'])
     ready_count = sum(1 for o in orders if o['order_status'] == 'READY')
 
-    # Active rescue offers awaiting claims
-    from services.rescue_service import rescue_service
+    # Pending staff food-safety verification & published rescue offers
+    pending_safety_offers = rescue_service.get_pending_safety_offers()
     active_rescue_offers = rescue_service.get_active_offers()
+    queue_status = prep_time_predictor.get_queue_status_and_recommendations()
+    proactive_surplus = rescue_optimizer.get_proactive_surplus_recommendations()
 
     return render_template(
         'staff/dashboard.html',
@@ -42,9 +47,34 @@ def dashboard():
         placed_count=placed_count,
         prep_count=prep_count,
         ready_count=ready_count,
+        pending_safety_offers=pending_safety_offers,
         active_rescue_offers=active_rescue_offers,
+        queue_status=queue_status,
+        proactive_surplus=proactive_surplus,
         now=datetime.datetime.now()
     )
+
+
+@staff_bp.route('/rescue/verify/<int:offer_id>', methods=['POST'])
+@role_required(['staff', 'admin'])
+def verify_rescue_safety(offer_id):
+    action = request.form.get('action', 'approve')
+    notes = request.form.get('safety_notes', '').strip()
+    is_safe = (action == 'approve')
+    try:
+        res = rescue_service.verify_offer_safety(
+            offer_id=offer_id,
+            staff_user_id=session['user_id'],
+            is_safe=is_safe,
+            notes=notes if notes else None,
+        )
+        if res['safety_verified']:
+            flash(f"Rescue offer #{offer_id} verified safe & published to student Food Rescue counter!", 'success')
+        else:
+            flash(f"Rescue offer #{offer_id} marked unsafe and discarded per kitchen safety protocol.", 'warning')
+    except Exception as e:
+        flash(str(e), 'danger')
+    return redirect(url_for('staff.dashboard'))
 
 @staff_bp.route('/update-status/<int:order_id>/<string:new_status>', methods=['POST', 'GET'])
 @role_required(['staff', 'admin'])
