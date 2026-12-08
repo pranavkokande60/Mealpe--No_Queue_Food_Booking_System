@@ -8,38 +8,43 @@
   <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
     <div>
       <div class="badge bg-warning text-dark px-3 py-1 rounded-pill mb-1 fw-bold">
-        <i class="fa-solid fa-brain me-1"></i> NLP Sentiment & Topic Pipeline
+        <i class="fa-solid fa-brain me-1"></i> Aspect-Based Sentiment Analysis (ABSA)
       </div>
-      <h3 class="fw-bold mb-0">Campus Feedback & Quality Analytics</h3>
-      <p class="text-muted small mb-0">Natural Language Processing of student reviews into aspects: Taste, Waiting Time, Price, Service, Cleanliness</p>
+      <h3 class="fw-bold mb-0">Campus Feedback &amp; Quality Analytics</h3>
+      <p class="text-muted small mb-0">7-Aspect NLP across Taste, Price, Waiting Time, Quality, Cleanliness, Service &amp; Quantity</p>
     </div>
+    {% if analytics.satisfaction_trends and analytics.satisfaction_trends.trend_direction %}
+      <span class="badge {% if analytics.satisfaction_trends.trend_direction == 'IMPROVING' %}bg-success{% elif analytics.satisfaction_trends.trend_direction == 'DECLINING' %}bg-danger{% else %}bg-secondary{% endif %} rounded-pill px-3 py-2">
+        Satisfaction Trend: {{ analytics.satisfaction_trends.trend_direction }}
+      </span>
+    {% endif %}
   </div>
 
   <!-- KPI Sentiment Cards -->
   <div class="row g-3 mb-4">
-    <div class="col-md-3">
-      <div class="card border-0 shadow-sm rounded-4 p-3 bg-white">
+    <div class="col-md-3 col-6">
+      <div class="card border-0 shadow-sm rounded-4 p-3 bg-white h-100">
         <div class="text-muted small">Average Campus Rating</div>
         <h3 class="fw-bold text-warning mb-0">{{ analytics.avg_rating }} ⭐</h3>
         <small class="text-muted">From {{ analytics.total_feedback }} student reviews</small>
       </div>
     </div>
-    <div class="col-md-3">
-      <div class="card border-0 shadow-sm rounded-4 p-3 bg-white">
+    <div class="col-md-3 col-6">
+      <div class="card border-0 shadow-sm rounded-4 p-3 bg-white h-100">
         <div class="text-muted small">Positive Sentiment</div>
         <h3 class="fw-bold text-success mb-0">{{ analytics.positive_pct }}%</h3>
         <small class="text-muted">Satisfied diners</small>
       </div>
     </div>
-    <div class="col-md-3">
-      <div class="card border-0 shadow-sm rounded-4 p-3 bg-white">
-        <div class="text-muted small">Neutral / Inquiries</div>
+    <div class="col-md-3 col-6">
+      <div class="card border-0 shadow-sm rounded-4 p-3 bg-white h-100">
+        <div class="text-muted small">Neutral / Mixed</div>
         <h3 class="fw-bold text-primary mb-0">{{ analytics.neutral_pct }}%</h3>
         <small class="text-muted">Moderate observations</small>
       </div>
     </div>
-    <div class="col-md-3">
-      <div class="card border-0 shadow-sm rounded-4 p-3 bg-white">
+    <div class="col-md-3 col-6">
+      <div class="card border-0 shadow-sm rounded-4 p-3 bg-white h-100">
         <div class="text-muted small">Negative Complaints</div>
         <h3 class="fw-bold text-danger mb-0">{{ analytics.negative_pct }}%</h3>
         <small class="text-muted">Targeted improvements</small>
@@ -47,22 +52,25 @@
     </div>
   </div>
 
+  <!-- Row 1: Aspect-Wise Satisfaction + Satisfaction & Negative Feedback Trends Chart -->
   <div class="row g-4 mb-4">
-    <!-- Left: Aspect-Wise Sentiment Breakdown -->
     <div class="col-lg-6">
       <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
-        <div class="d-flex justify-content-between align-items-center mb-3">
-          <h5 class="fw-bold mb-0">Aspect-Wise Sentiment Matrix</h5>
+        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+          <h5 class="fw-bold mb-0">Aspect-Wise Satisfaction &amp; Sentiment Matrix</h5>
           {% if analytics.model_metadata and analytics.model_metadata.metrics %}
-            <span class="badge bg-light text-dark border">Benchmark F1: {{ (analytics.model_metadata.metrics.f1_score * 100)|round(1) }}%</span>
+            <span class="badge bg-light text-dark border">
+              Holdout F1: {{ (analytics.model_metadata.metrics.f1_score * 100)|round(1) }}% (Macro {{ (analytics.model_metadata.metrics.macro_f1 * 100)|round(1) }}%)
+            </span>
           {% endif %}
         </div>
         <div class="list-group list-group-flush">
           {% for item in analytics.aspect_breakdown %}
             <div class="list-group-item px-0 py-2">
-              <div class="d-flex justify-content-between align-items-center mb-1">
+              <div class="d-flex justify-content-between align-items-center mb-1 flex-wrap gap-1">
                 <span class="fw-bold small">{{ item.aspect }}</span>
                 <span class="text-muted small">
+                  <span class="badge bg-success-subtle text-success me-1">{{ item.satisfaction_pct }}% sat</span>
                   {{ item.count }} mentions •
                   <span class="text-success">{{ item.positive }}+</span> /
                   <span class="text-secondary">{{ item.neutral }}=</span> /
@@ -83,9 +91,58 @@
       </div>
     </div>
 
-    <!-- Right: Praised vs Complaints + Admin Action Recommendations -->
     <div class="col-lg-6">
-      <!-- Actionable Admin Suggestions -->
+      <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <div>
+            <h5 class="fw-bold mb-0">Satisfaction &amp; Negative Feedback Trends</h5>
+            <small class="text-muted">Satisfaction % vs. Negative Complaint % over review dates</small>
+          </div>
+          {% if analytics.satisfaction_trends and analytics.satisfaction_trends.dates %}
+            <span class="badge bg-light text-dark border">{{ analytics.satisfaction_trends.dates|length }} Date Buckets</span>
+          {% endif %}
+        </div>
+        {% if analytics.satisfaction_trends and analytics.satisfaction_trends.dates %}
+          <div style="height: 250px;">
+            <canvas id="feedbackTrendChart"></canvas>
+          </div>
+        {% else %}
+          <div class="alert alert-light border small text-muted mb-0">No chronological review dates available yet.</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- Row 2: Frequently Reported Problems + Actionable Admin Recommendations + Praised vs Complaints -->
+  <div class="row g-4 mb-4">
+    <div class="col-lg-6">
+      <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
+        <h5 class="fw-bold mb-3"><i class="fa-solid fa-bug text-danger me-2"></i> Most Frequently Reported Problems</h5>
+        {% if analytics.frequent_problems %}
+          <div class="table-responsive">
+            <table class="table table-sm align-middle small mb-0">
+              <thead class="table-light">
+                <tr><th>Problem Theme</th><th>Aspect</th><th>Mentions</th><th>Latest Complaint</th></tr>
+              </thead>
+              <tbody>
+                {% for fp in analytics.frequent_problems %}
+                  <tr>
+                    <td class="fw-bold">{{ fp.theme }}</td>
+                    <td><span class="badge bg-light text-dark border">{{ fp.aspect }}</span></td>
+                    <td><span class="badge bg-danger rounded-pill">{{ fp.mentions }} ({{ fp.share_pct }}%)</span></td>
+                    <td class="text-muted">{{ fp.sample_comment }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <div class="alert alert-light border small text-muted mb-0">No negative problem clusters reported across submitted feedback.</div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="col-lg-6">
       <div class="card border-0 shadow-sm rounded-4 p-4 bg-white mb-4" style="border-left: 4px solid #3B82F6 !important;">
         <h5 class="fw-bold text-primary mb-2"><i class="fa-solid fa-wand-magic-sparkles me-2"></i> Actionable Admin Recommendations</h5>
         <ul class="mb-0 small text-dark ps-3">
@@ -95,7 +152,6 @@
         </ul>
       </div>
 
-      <!-- Praised & Complaints -->
       <div class="row g-3">
         <div class="col-md-6">
           <div class="card border-0 shadow-sm rounded-4 p-3 bg-white h-100">
@@ -121,27 +177,158 @@
     </div>
   </div>
 
-  <!-- Dishes with Declining / Negative Feedback -->
-  {% if analytics.declining_dishes %}
-    <div class="card border-0 shadow-sm rounded-4 p-4 bg-white mb-4">
-      <h5 class="fw-bold text-danger mb-3"><i class="fa-solid fa-arrow-trend-down me-2"></i> Food Items Needing Quality Review</h5>
-      <div class="table-responsive">
-        <table class="table table-sm align-middle small mb-0">
-          <thead class="table-light">
-            <tr><th>Food Item</th><th>Linked Reviews</th><th>Avg Feedback Rating</th><th>Negative Count</th></tr>
-          </thead>
-          <tbody>
-            {% for d in analytics.declining_dishes %}
-              <tr>
-                <td class="fw-bold">{{ d.food_name }}</td>
-                <td>{{ d.reviews }}</td>
-                <td class="fw-bold text-warning">{{ d.avg_rating }} ⭐</td>
-                <td><span class="badge bg-danger">{{ d.negative_reviews }}</span></td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
+  <!-- Row 3: Complete Dish-Wise Feedback & Declining Items -->
+  <div class="row g-4 mb-4">
+    <div class="col-lg-7">
+      <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
+        <h5 class="fw-bold mb-3"><i class="fa-solid fa-bowl-food text-warning me-2"></i> Dish-Wise Feedback Summary</h5>
+        {% if analytics.dish_feedback %}
+          <div class="table-responsive">
+            <table class="table table-sm align-middle small mb-0">
+              <thead class="table-light">
+                <tr><th>Food Item</th><th>Reviews</th><th>Avg Rating</th><th>Pos / Neu / Neg</th></tr>
+              </thead>
+              <tbody>
+                {% for d in analytics.dish_feedback %}
+                  <tr>
+                    <td class="fw-bold">{{ d.food_name }}</td>
+                    <td>{{ d.reviews }}</td>
+                    <td class="fw-bold text-warning">{{ d.avg_rating }} ⭐</td>
+                    <td>
+                      <span class="text-success fw-semibold">{{ d.positive_reviews }}+</span> /
+                      <span class="text-muted">{{ d.neutral_reviews }}=</span> /
+                      <span class="text-danger fw-semibold">{{ d.negative_reviews }}-</span>
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <div class="alert alert-light border small text-muted mb-0">Order-linked dish reviews will appear here once students rate specific orders.</div>
+        {% endif %}
       </div>
+    </div>
+
+    <div class="col-lg-5">
+      <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
+        <h5 class="fw-bold text-danger mb-3"><i class="fa-solid fa-arrow-trend-down me-2"></i> Food Items Needing Quality Review</h5>
+        {% if analytics.declining_dishes %}
+          <div class="table-responsive">
+            <table class="table table-sm align-middle small mb-0">
+              <thead class="table-light">
+                <tr><th>Food Item</th><th>Reviews</th><th>Avg Rating</th><th>Neg</th></tr>
+              </thead>
+              <tbody>
+                {% for d in analytics.declining_dishes %}
+                  <tr>
+                    <td class="fw-bold">{{ d.food_name }}</td>
+                    <td>{{ d.reviews }}</td>
+                    <td class="fw-bold text-warning">{{ d.avg_rating }} ⭐</td>
+                    <td><span class="badge bg-danger">{{ d.negative_reviews }}</span></td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <div class="alert alert-success-subtle border border-success-subtle small text-success mb-0">
+            No linked dishes currently below the 3.5★ warning threshold or with negative feedback.
+          </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- Row 4: ABSA Model Comparison, Confusion Matrix, Per-Aspect Evaluation & Independent Benchmark -->
+  {% if analytics.model_metadata and analytics.model_metadata.metrics %}
+    {% set meta = analytics.model_metadata %}
+    {% set sm = meta.metrics %}
+    <div class="card border-0 shadow-sm rounded-4 p-4 bg-white mb-4">
+      <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <div>
+          <h5 class="fw-bold mb-0"><i class="fa-solid fa-microscope text-primary me-2"></i> ABSA Model Comparison, Per-Aspect F1 &amp; Independent Validation</h5>
+          <small class="text-muted">{{ meta.dataset_info.validation_protocol if meta.dataset_info else '' }} • Selected: <b>{{ meta.algorithm }}</b></small>
+        </div>
+        {% if meta.independent_evaluation and meta.independent_evaluation.supported %}
+          <span class="badge bg-success rounded-pill px-3 py-2">
+            Independent ({{ meta.independent_evaluation.sample_count }} reviews): Sent Macro-F1 {{ meta.independent_evaluation.sentiment.macro_f1 }} | Aspect Macro-F1 {{ meta.independent_evaluation.aspect.macro_f1 }}
+          </span>
+        {% endif %}
+      </div>
+
+      <div class="row g-3 mb-3">
+        <div class="col-lg-7">
+          <div class="small fw-bold mb-1">Model Comparison (Untouched 20% Stratified Holdout • Class-Balanced)</div>
+          <div class="table-responsive">
+            <table class="table table-sm table-bordered align-middle small mb-0 text-center">
+              <thead class="table-light">
+                <tr><th class="text-start">Model</th><th>Sent Acc</th><th>Sent Macro-F1</th><th>Sent Weighted-F1</th><th>Aspect Macro-F1</th></tr>
+              </thead>
+              <tbody>
+                {% for mc in meta.model_comparison or [] %}
+                  <tr>
+                    <td class="text-start fw-semibold">{{ mc.model }}</td>
+                    <td>{{ mc.sentiment_accuracy }}</td>
+                    <td class="fw-bold">{{ mc.sentiment_macro_f1 }}</td>
+                    <td>{{ mc.sentiment_f1 }}</td>
+                    <td>{{ mc.aspect_macro_f1 }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="col-lg-5">
+          <div class="small fw-bold mb-1">Sentiment Confusion Matrix (Holdout N={{ meta.dataset_info.untouched_test_samples if meta.dataset_info else '' }})</div>
+          <div class="table-responsive">
+            <table class="table table-sm table-bordered align-middle small mb-0 text-center">
+              <thead class="table-light">
+                <tr><th>True \ Pred</th>{% for lbl in sm.labels or [] %}<th>{{ lbl[:3] }}</th>{% endfor %}</tr>
+              </thead>
+              <tbody>
+                {% for row in sm.confusion_matrix or [] %}
+                  {% set ridx = loop.index0 %}
+                  <tr>
+                    <th class="table-light">{{ sm.labels[ridx][:3] }}</th>
+                    {% for val in row %}
+                      <td class="{% if loop.index0 == ridx %}table-success fw-bold{% endif %}">{{ val }}</td>
+                    {% endfor %}
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      {% if sm.aspect_per_class %}
+        <div class="small fw-bold mb-1">Per-Aspect Identification &amp; Within-Aspect Sentiment (Holdout)</div>
+        <div class="table-responsive mb-2">
+          <table class="table table-sm table-bordered align-middle small mb-0 text-center">
+            <thead class="table-light">
+              <tr><th class="text-start">Aspect</th><th>Support</th><th>Aspect Precision</th><th>Aspect Recall</th><th>Aspect F1</th><th>Within-Aspect Sent Macro-F1</th></tr>
+            </thead>
+            <tbody>
+              {% for asp, vals in sm.aspect_per_class.items() %}
+                <tr>
+                  <td class="text-start fw-bold">{{ asp }}</td>
+                  <td>{{ vals.support }}</td>
+                  <td>{{ vals.precision }}</td>
+                  <td>{{ vals.recall }}</td>
+                  <td class="fw-bold">{{ vals.f1 }}</td>
+                  <td>{{ vals.sentiment_macro_f1 if vals.sentiment_macro_f1 is not none else 'N/A' }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+
+      {% if meta.dataset_info and meta.dataset_info.transformer_justification %}
+        <div class="small text-muted"><b>Architecture Note:</b> {{ meta.dataset_info.transformer_justification }}</div>
+      {% endif %}
     </div>
   {% endif %}
 
@@ -168,4 +355,44 @@
   </div>
 
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  const ctx = document.getElementById('feedbackTrendChart');
+  if (ctx && typeof Chart !== 'undefined') {
+    const trend = {{ (analytics.satisfaction_trends if analytics and analytics.satisfaction_trends else {'dates': [], 'satisfaction_pcts': [], 'negative_pcts': []}) | tojson }};
+    if (trend.dates && trend.dates.length > 0) {
+      new Chart(ctx.getContext('2d'), {
+        type: 'line',
+        data: {
+          labels: trend.dates,
+          datasets: [
+            {
+              label: 'Satisfaction %',
+              data: trend.satisfaction_pcts,
+              borderColor: '#198754',
+              backgroundColor: 'rgba(25,135,84,0.12)',
+              fill: true,
+              tension: 0.3
+            },
+            {
+              label: 'Negative Complaints %',
+              data: trend.negative_pcts,
+              borderColor: '#dc3545',
+              backgroundColor: 'rgba(220,53,69,0.10)',
+              fill: true,
+              tension: 0.3
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: { y: { beginAtZero: true, max: 100 } }
+        }
+      });
+    }
+  }
+});
+</script>
 {% endblock %}

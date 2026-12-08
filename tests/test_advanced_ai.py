@@ -531,6 +531,153 @@ class MealPe2AdvancedTests(unittest.TestCase):
         updated_prio = query_db("SELECT order_priority FROM orders WHERE id = %s", (delayed_oid,), one=True)["order_priority"]
         self.assertEqual(updated_prio, "HIGH")
 
+    def test_10_recommender_personalization_cold_start_availability_and_eval(self):
+        # 1. Strict unavailability & zero-stock exclusion across all recommendation surfaces
+        zero_fid, unavail_fid = 20, 21
+        orig_20 = query_db("SELECT is_available, stock_quantity FROM food_items WHERE id = %s", (zero_fid,), one=True)
+        orig_21 = query_db("SELECT is_available, stock_quantity FROM food_items WHERE id = %s", (unavail_fid,), one=True)
+        try:
+            execute_db("UPDATE food_items SET stock_quantity = 0 WHERE id = %s", (zero_fid,))
+            execute_db("UPDATE food_items SET is_available = 0 WHERE id = %s", (unavail_fid,))
+
+            recs = recommendation_engine.get_recommendations_for_user(user_id=6, limit=25, apply_diversity=False)
+            rec_ids = {int(r["id"]) for r in recs}
+            self.assertNotIn(zero_fid, rec_ids)
+            self.assertNotIn(unavail_fid, rec_ids)
+
+            sim_ids = {int(r["id"]) for r in recommendation_engine.get_similar_items(food_id=1, limit=25)}
+            self.assertNotIn(zero_fid, sim_ids)
+            self.assertNotIn(unavail_fid, sim_ids)
+
+            trend_ids = {int(r["id"]) for r in recommendation_engine.get_trending_items(limit=25)}
+            self.assertNotIn(zero_fid, trend_ids)
+            self.assertNotIn(unavail_fid, trend_ids)
+        finally:
+            if orig_20:
+                execute_db("UPDATE food_items SET is_available = %s, stock_quantity = %s WHERE id = %s", (orig_20["is_available"], orig_20["stock_quantity"], zero_fid))
+            if orig_21:
+                execute_db("UPDATE food_items SET is_available = %s, stock_quantity = %s WHERE id = %s", (orig_21["is_available"], orig_21["stock_quantity"], unavail_fid))
+
+        # 2. Budget & dietary personalization constraints + cold-start user diversity
+        veg_budget_recs = recommendation_engine.get_recommendations_for_user(user_id=6, limit=6, max_budget=75.0, dietary_override="veg")
+        self.assertGreater(len(veg_budget_recs), 0)
+        for item in veg_budget_recs:
+            self.assertLessEqual(float(item["price"]), 75.0)
+            self.assertEqual(int(item["is_veg"]), 1)
+            self.assertIn("ai_reason_details", item)
+            self.assertIn("budget_fit", item["score_breakdown"])
+
+        cs_uid = execute_db("""
+            INSERT INTO users (name, email, phone, student_id, password_hash, role, wallet_balance, dietary_pref)
+            VALUES ('Cold Start Tester', 'coldstart_test@mealpe.edu', '9999999999', 'CS100', 'hash', 'student', 120.0, 'veg')
+        """)
+        cs_recs = recommendation_engine.get_recommendations_for_user(user_id=cs_uid, limit=6)
+        self.assertEqual(len(cs_recs), 6)
+        self.assertTrue(all(r["score_breakdown"]["cold_start"] for r in cs_recs))
+        self.assertTrue(all(int(r["is_veg"]) == 1 for r in cs_recs))
+        self.assertGreaterEqual(len({int(r["category_id"]) for r in cs_recs}), 2)
+
+        # 3. Offline evaluation includes zero-leakage protocol & cold-start metrics
+        ev = recommendation_engine.evaluate_offline(k=5)
+        self.assertEqual(ev["status"], "evaluated")
+        self.assertEqual(ev["protocol"], "causal_leave_last_order_out_zero_leakage")
+        for metric_key in ("precision_at_5", "recall_at_5", "ndcg_at_5", "coverage_at_5", "diversity_at_5", "novelty_at_5"):
+            self.assertIn(metric_key, ev["baseline"])
+            self.assertIn(metric_key, ev["improved"])
+        self.assertIn("cold_start_evaluation", ev)
+        self.assertGreater(ev["cold_start_evaluation"]["evaluated_users"], 0)
+        self.assertIn("precision_at_5", ev["cold_start_evaluation"])
+
+        # 4. Student dashboard filters, menu max_price, & Admin AI Control Center evaluation rendering
+        with self.client.session_transaction() as sess:
+            sess["user_id"] = 6
+            sess["user_role"] = "student"
+        dash_res = self.client.get("/student/dashboard?budget=100&diet=veg")
+        self.assertEqual(dash_res.status_code, 200)
+        self.assertIn(b"Under", dash_res.data)
+        menu_res = self.client.get("/student/menu?max_price=80")
+        self.assertEqual(menu_res.status_code, 200)
+
+        with self.client.session_transaction() as sess:
+            sess["user_id"] = 1
+            sess["user_role"] = "admin"
+        ai_res = self.client.get("/admin/ai-control-center")
+        self.assertEqual(ai_res.status_code, 200)
+        self.assertIn(b"Hybrid Food Recommender Offline Evaluation", ai_res.data)
+
+    def test_11_absa_class_imbalance_spelling_mixed_trends_and_independent_eval(self):
+        # 1. Spelling mistakes, elongations, negation, and low-signal/short text handling
+        typo_pos = feedback_analyzer.analyze_detailed("Masala dosa tasted dilicious and chutney authentic", rating=5)
+        self.assertEqual(typo_pos["primary_aspect"], "Taste")
+        self.assertEqual(typo_pos["sentiment"], "POSITIVE")
+
+        typo_qty = feedback_analyzer.analyze_detailed("Tiny quantitty of rice, felt insufficient", rating=2)
+        self.assertEqual(typo_qty["primary_aspect"], "Quantity")
+        self.assertEqual(typo_qty["sentiment"], "NEGATIVE")
+
+        typo_wait = feedback_analyzer.analyze_detailed("Waitng time was way too sloooow in line", rating=2)
+        self.assertEqual(typo_wait["primary_aspect"], "Waiting Time")
+        self.assertEqual(typo_wait["sentiment"], "NEGATIVE")
+
+        gibberish = feedback_analyzer.analyze_detailed("wgdjwvdwh", rating=5)
+        self.assertTrue(gibberish["is_low_signal_or_ambiguous"])
+        self.assertEqual(gibberish["primary_aspect"], "General")
+
+        # 2. Mixed-sentiment DB storage accurately attributes per-aspect clause polarities
+        mixed = feedback_analyzer.analyze_detailed(
+            "Masala dosa taste was delicious though waiting time took 30 minutes", rating=4
+        )
+        self.assertTrue(mixed["has_mixed_sentiment"])
+        self.assertEqual(mixed["aspect_sentiments"].get("Taste"), "POSITIVE")
+        self.assertEqual(mixed["aspect_sentiments"].get("Waiting Time"), "NEGATIVE")
+
+        before_wait_neg = next(
+            (r["negative"] for r in feedback_analyzer.get_feedback_analytics()["aspect_breakdown"] if r["aspect"] == "Waiting Time"),
+            0,
+        )
+        with self.client.session_transaction() as sess:
+            sess["user_id"] = 6
+            sess["user_role"] = "student"
+        post_mix = self.client.post("/student/feedback", data={
+            "rating": 4,
+            "comment": "Masala dosa taste was super delicious though waiting time took 30 minutes",
+        })
+        self.assertEqual(post_mix.status_code, 302)
+
+        analytics = feedback_analyzer.get_feedback_analytics()
+        after_wait_neg = next(
+            (r["negative"] for r in analytics["aspect_breakdown"] if r["aspect"] == "Waiting Time"),
+            0,
+        )
+        self.assertGreater(after_wait_neg, before_wait_neg)
+
+        # 3. Verify Macro-F1, Confusion Matrix, per-aspect metrics & independent 42-review validation
+        meta = model_registry.get_model_metadata("sentiment_analysis")
+        metrics = meta["metrics"]
+        for k in ("macro_precision", "macro_recall", "macro_f1", "confusion_matrix", "sentiment_per_class", "aspect_per_class"):
+            self.assertIn(k, metrics)
+        self.assertEqual(len(metrics["aspect_per_class"]), 7)
+        ind = meta["extra"].get("independent_evaluation", {})
+        self.assertTrue(ind.get("supported"))
+        self.assertEqual(ind.get("sample_count"), 42)
+        self.assertGreaterEqual(ind["sentiment"]["macro_f1"], 0.85)
+        self.assertGreaterEqual(ind["aspect"]["macro_f1"], 0.90)
+
+        # 4. Admin analytics fields (trends, frequent problems, dish feedback) & UI rendering
+        self.assertIn("satisfaction_trends", analytics)
+        self.assertIn("frequent_problems", analytics)
+        self.assertIn("dish_feedback", analytics)
+        self.assertIn("satisfaction_pct", analytics["aspect_breakdown"][0])
+
+        with self.client.session_transaction() as sess:
+            sess["user_id"] = 1
+            sess["user_role"] = "admin"
+        res = self.client.get("/admin/feedback-analytics")
+        self.assertEqual(res.status_code, 200)
+        self.assertIn(b"Satisfaction &amp; Negative Feedback Trends", res.data)
+        self.assertIn(b"Sentiment Confusion Matrix", res.data)
+        self.assertIn(b"Most Frequently Reported Problems", res.data)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

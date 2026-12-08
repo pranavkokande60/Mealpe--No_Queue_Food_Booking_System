@@ -237,60 +237,115 @@
 
   <!-- AI Recommendations for You -->
   <div class="mb-5">
-    <div class="d-flex justify-content-between align-items-center mb-3">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
       <div>
         <div class="badge bg-warning-subtle text-dark px-3 py-1 rounded-pill mb-1 fw-bold">
           <i class="fa-solid fa-sparkles text-warning me-1"></i> AI Curated For You
         </div>
         <h4 class="fw-bold mb-0">Recommended for Your Meal Schedule</h4>
       </div>
-      <a href="{{ url_for('student.menu') }}" class="text-danger fw-bold text-decoration-none small">View Full Menu <i class="fa-solid fa-arrow-right ms-1"></i></a>
+      <div class="d-flex align-items-center gap-2 flex-wrap">
+        <a href="{{ url_for('student.dashboard') }}" class="btn btn-sm rounded-pill {% if not active_budget and not active_diet %}btn-dark{% else %}btn-outline-secondary{% endif %}">Balanced For You</a>
+        <a href="{{ url_for('student.dashboard', budget=60, diet=active_diet) }}" class="btn btn-sm rounded-pill {% if active_budget == 60 %}btn-dark{% else %}btn-outline-secondary{% endif %}">Under ₹60</a>
+        <a href="{{ url_for('student.dashboard', budget=100, diet=active_diet) }}" class="btn btn-sm rounded-pill {% if active_budget == 100 %}btn-dark{% else %}btn-outline-secondary{% endif %}">Under ₹100</a>
+        <a href="{{ url_for('student.dashboard', budget=active_budget, diet='veg' if active_diet != 'veg' else 'all') }}" class="btn btn-sm rounded-pill {% if active_diet == 'veg' %}btn-success{% else %}btn-outline-success{% endif %}">Veg Only</a>
+        <a href="{{ url_for('student.menu') }}" class="text-danger fw-bold text-decoration-none small ms-2">View Full Menu <i class="fa-solid fa-arrow-right ms-1"></i></a>
+      </div>
     </div>
 
-    <div class="row g-4">
-      {% for food in ai_picks %}
-        <div class="col-lg-4 col-md-6">
-          <div class="food-card" data-rec-id="{{ food.id }}" data-rec-position="{{ loop.index }}" data-rec-source="ai-pick">
-            <div class="food-image-container">
-              <img src="{{ food.image_url }}" class="food-image" alt="{{ food.name }}">
-              <div class="food-badge-ai">
-                <i class="fa-solid fa-wand-magic-sparkles"></i> AI Pick
+    {% if ai_picks %}
+      <div class="row g-4">
+        {% for food in ai_picks %}
+          <div class="col-lg-4 col-md-6">
+            <div class="food-card" data-rec-id="{{ food.id }}" data-rec-position="{{ loop.index }}" data-rec-source="ai-pick">
+              <div class="food-image-container">
+                <img src="{{ food.image_url }}" class="food-image" alt="{{ food.name }}">
+                <div class="food-badge-ai">
+                  <i class="fa-solid fa-wand-magic-sparkles"></i> AI Pick ({{ food.ai_score }})
+                </div>
+                <div class="food-badge-rating">
+                  <i class="fa-solid fa-star fa-xs"></i> {{ food.rating }}
+                </div>
               </div>
-              <div class="food-badge-rating">
-                <i class="fa-solid fa-star fa-xs"></i> {{ food.rating }}
-              </div>
-            </div>
-            <div class="food-card-body">
-              <div class="d-flex align-items-center mb-1">
-                <span class="{{ 'indicator-veg' if food.is_veg else 'indicator-nonveg' }}"></span>
-                <h6 class="food-title mb-0 text-truncate">{{ food.name }}</h6>
-              </div>
-              <div class="text-danger small fw-semibold mb-2">
-                <i class="fa-solid fa-check-circle fa-xs me-1"></i> {{ food.ai_reason }}
-              </div>
-              <p class="food-desc">{{ food.description }}</p>
-              <div class="food-meta">
-                <span><i class="fa-regular fa-clock me-1"></i> {{ food.prep_time_minutes }} mins</span>
-                <span><i class="fa-solid fa-fire-flame-curved me-1"></i> {{ food.calories }} kcal</span>
-              </div>
-              <div class="food-footer">
-                <span class="food-price">₹{{ "%.2f"|format(food.price) }}</span>
-                <button type="button" class="btn btn-add-cart btn-add-to-cart"
-                  data-id="{{ food.id }}"
-                  data-name="{{ food.name }}"
-                  data-price="{{ food.price }}"
-                  data-image="{{ food.image_url }}"
-                  data-veg="{{ food.is_veg }}"
-                  data-position="{{ loop.index }}">
-                  ADD +
-                </button>
+              <div class="food-card-body">
+                <div class="d-flex align-items-center mb-1">
+                  <span class="{{ 'indicator-veg' if food.is_veg else 'indicator-nonveg' }}"></span>
+                  <h6 class="food-title mb-0 text-truncate">{{ food.name }}</h6>
+                </div>
+                <div class="text-danger small fw-semibold mb-2">
+                  <i class="fa-solid fa-check-circle fa-xs me-1"></i> {{ food.ai_reason_details or food.ai_reason }}
+                </div>
+                <p class="food-desc">{{ food.description }}</p>
+                <div class="food-meta">
+                  <span><i class="fa-regular fa-clock me-1"></i> {{ food.prep_time_minutes }} mins</span>
+                  <span><i class="fa-solid fa-fire-flame-curved me-1"></i> {{ food.calories }} kcal</span>
+                </div>
+                <div class="food-footer">
+                  <span class="food-price">₹{{ "%.2f"|format(food.price) }}</span>
+                  <button type="button" class="btn btn-add-cart btn-add-to-cart"
+                    data-id="{{ food.id }}"
+                    data-name="{{ food.name }}"
+                    data-price="{{ food.price }}"
+                    data-image="{{ food.image_url }}"
+                    data-veg="{{ food.is_veg }}"
+                    data-position="{{ loop.index }}">
+                    ADD +
+                  </button>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      {% endfor %}
-    </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="alert alert-light border rounded-4 small text-muted">
+        No orderable dishes matched your active budget/diet filter right now. <a href="{{ url_for('student.dashboard') }}" class="fw-bold text-danger">Reset recommendation filters</a>.
+      </div>
+    {% endif %}
   </div>
+
+  <!-- Complete Your Meal: Paired Combos & Content Matches -->
+  {% if combo_suggestions %}
+    <div class="mb-5">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+          <span class="badge bg-info-subtle text-dark px-3 py-1 rounded-pill mb-1 fw-bold">
+            <i class="fa-solid fa-utensils me-1 text-primary"></i> Smart Pairings
+          </span>
+          <h5 class="fw-bold mb-0">Complete Your Meal</h5>
+        </div>
+      </div>
+      <div class="row g-3">
+        {% for combo in combo_suggestions %}
+          <div class="col-md-4">
+            <div class="food-card h-100" data-rec-id="{{ combo.id }}" data-rec-position="{{ loop.index }}" data-rec-source="combo">
+              <div class="food-card-body">
+                <div class="d-flex align-items-center mb-1">
+                  <span class="{{ 'indicator-veg' if combo.is_veg else 'indicator-nonveg' }}"></span>
+                  <h6 class="food-title mb-0 text-truncate">{{ combo.name }}</h6>
+                </div>
+                <div class="text-primary small fw-semibold mb-2">
+                  <i class="fa-solid fa-link fa-xs me-1"></i> {{ combo.ai_reason }}
+                </div>
+                <div class="food-footer mt-auto">
+                  <span class="food-price">₹{{ "%.2f"|format(combo.price) }}</span>
+                  <button type="button" class="btn btn-add-cart btn-add-to-cart"
+                    data-id="{{ combo.id }}"
+                    data-name="{{ combo.name }}"
+                    data-price="{{ combo.price }}"
+                    data-image="{{ combo.image_url }}"
+                    data-veg="{{ combo.is_veg }}"
+                    data-position="{{ loop.index }}">
+                    ADD +
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  {% endif %}
 
   <!-- Popular Food Section -->
   <div class="mb-4">

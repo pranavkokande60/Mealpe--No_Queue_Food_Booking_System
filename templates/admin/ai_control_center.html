@@ -641,6 +641,68 @@
     </div>
   </div>
 
+  <!-- Row 4c: Hybrid Food Recommender Zero-Leakage & Cold-Start Evaluation -->
+  {% if rec_eval and rec_eval.status == 'evaluated' %}
+    <div class="card border-0 shadow-sm rounded-4 p-4 bg-white mb-4" style="border-left: 6px solid #10b981 !important;">
+      <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <div>
+          <h5 class="fw-bold mb-0"><i class="fa-solid fa-sparkles text-warning me-2"></i> Hybrid Food Recommender Offline Evaluation (K={{ rec_eval.k }})</h5>
+          <small class="text-muted">Protocol: <code>{{ rec_eval.protocol }}</code> • {{ rec_eval.evaluated_users }} evaluated repeat users • Train-only popularity &amp; causal CF</small>
+        </div>
+        <span class="badge bg-success rounded-pill px-3 py-2">Cold-Start Users: {{ rec_eval.cold_start_evaluation.evaluated_users if rec_eval.cold_start_evaluation else 0 }}</span>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-sm table-bordered align-middle small mb-0 text-center">
+          <thead class="table-light">
+            <tr>
+              <th class="text-start">Recommender Strategy</th>
+              <th>Precision@{{ rec_eval.k }}</th>
+              <th>Recall@{{ rec_eval.k }}</th>
+              <th>NDCG@{{ rec_eval.k }}</th>
+              <th>Coverage@{{ rec_eval.k }}</th>
+              <th>Diversity@{{ rec_eval.k }}</th>
+              <th>Novelty@{{ rec_eval.k }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% set rb = rec_eval.baseline %}
+            {% set ri = rec_eval.improved %}
+            {% set rc = rec_eval.cold_start_evaluation %}
+            <tr class="table-secondary">
+              <td class="text-start fw-bold">{{ rb.algorithm }}</td>
+              <td>{{ rb['precision_at_' ~ rec_eval.k] }}</td>
+              <td>{{ rb['recall_at_' ~ rec_eval.k] }}</td>
+              <td>{{ rb['ndcg_at_' ~ rec_eval.k] }}</td>
+              <td>{{ rb['coverage_at_' ~ rec_eval.k] }}</td>
+              <td>{{ rb['diversity_at_' ~ rec_eval.k] }}</td>
+              <td>{{ rb['novelty_at_' ~ rec_eval.k] }}</td>
+            </tr>
+            <tr class="table-primary fw-semibold">
+              <td class="text-start">{{ ri.algorithm }}</td>
+              <td>{{ ri['precision_at_' ~ rec_eval.k] }}</td>
+              <td>{{ ri['recall_at_' ~ rec_eval.k] }}</td>
+              <td>{{ ri['ndcg_at_' ~ rec_eval.k] }}</td>
+              <td>{{ ri['coverage_at_' ~ rec_eval.k] }}</td>
+              <td>{{ ri['diversity_at_' ~ rec_eval.k] }}</td>
+              <td>{{ ri['novelty_at_' ~ rec_eval.k] }}</td>
+            </tr>
+            {% if rc %}
+              <tr>
+                <td class="text-start">Cold-Start Engine (Zero History • {{ rc.evaluated_users }} first orders)</td>
+                <td>{{ rc['precision_at_' ~ rec_eval.k] }} <span class="text-muted">(base {{ rc.baseline_precision }})</span></td>
+                <td>{{ rc['recall_at_' ~ rec_eval.k] }}</td>
+                <td>{{ rc['ndcg_at_' ~ rec_eval.k] }} <span class="text-muted">(base {{ rc.baseline_ndcg }})</span></td>
+                <td>{{ rc['coverage_at_' ~ rec_eval.k] }}</td>
+                <td>{{ rc['diversity_at_' ~ rec_eval.k] }}</td>
+                <td>1.0</td>
+              </tr>
+            {% endif %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {% endif %}
+
   <!-- Row 5: Data Quality, Drift Monitoring & Registered Model Registry with Rollback -->
   <div class="card border-0 shadow-sm rounded-4 p-4 bg-white">
     <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">

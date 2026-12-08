@@ -1,0 +1,50 @@
+[
+  {"text": "Masala dosa tasted dilicious and chutney had authentic flavor", "aspect": "Taste", "sentiment": "POSITIVE"},
+  {"text": "Samosa was not tasty at all and the filling was bland", "aspect": "Taste", "sentiment": "NEGATIVE"},
+  {"text": "The poha flavor was decent, neither too spicy nor bland", "aspect": "Taste", "sentiment": "NEUTRAL"},
+  {"text": "Chole bhature masala was rich and flavorful, loved it", "aspect": "Taste", "sentiment": "POSITIVE"},
+  {"text": "Idli sambar tasted sour and completely over-salted today", "aspect": "Taste", "sentiment": "NEGATIVE"},
+  {"text": "Paneer wrap tasted fine, nothing extraordinary to write about", "aspect": "Taste", "sentiment": "NEUTRAL"},
+
+  {"text": "Thali rate at 110 rupees is great budget value for students", "aspect": "Price", "sentiment": "POSITIVE"},
+  {"text": "Overpriced cold coffee for 95 rupees, definitely not worth the money", "aspect": "Price", "sentiment": "NEGATIVE"},
+  {"text": "Sandwich pricing is standard and average compared to nearby cafes", "aspect": "Price", "sentiment": "NEUTRAL"},
+  {"text": "Pocket friendly combos make daily campus lunch affordable", "aspect": "Price", "sentiment": "POSITIVE"},
+  {"text": "Costly burger with extra tax feels expensive for a regular snack", "aspect": "Price", "sentiment": "NEGATIVE"},
+  {"text": "Twenty five rupees for samosa is okay considering campus rent", "aspect": "Price", "sentiment": "NEUTRAL"},
+
+  {"text": "Waited almost 22 mins in the pickup queue, service way too sloooow", "aspect": "Waiting Time", "sentiment": "NEGATIVE"},
+  {"text": "Got my order in 4 minutes with zero delay during rush hour", "aspect": "Waiting Time", "sentiment": "POSITIVE"},
+  {"text": "Waiting time at the noon counter was okay, took about 10 mins", "aspect": "Waiting Time", "sentiment": "NEUTRAL"},
+  {"text": "Thirty minutes just for two coffees, delay ruined my break", "aspect": "Waiting Time", "sentiment": "NEGATIVE"},
+  {"text": "Fast pickup counter and instant token handover saved me time", "aspect": "Waiting Time", "sentiment": "POSITIVE"},
+  {"text": "Usual peak hour wait around seven mins before token number flashed", "aspect": "Waiting Time", "sentiment": "NEUTRAL"},
+
+  {"text": "Paneer roll arrived soggy and lukewarm instead of fresh", "aspect": "Quality", "sentiment": "NEGATIVE"},
+  {"text": "Piping hot parathas with fresh ingredients and crisp texture", "aspect": "Quality", "sentiment": "POSITIVE"},
+  {"text": "Food qulity of the regular veg pulao was alright and standard", "aspect": "Quality", "sentiment": "NEUTRAL"},
+  {"text": "Bread was stale and cutlets felt overly oily and greasy", "aspect": "Quality", "sentiment": "NEGATIVE"},
+  {"text": "Cooked perfectly and served steaming hot right off the tawa", "aspect": "Quality", "sentiment": "POSITIVE"},
+  {"text": "Noodles felt slightly overcooked though not terrible overall", "aspect": "Quality", "sentiment": "NEUTRAL"},
+
+  {"text": "Clealiness near the wash basin and dining tables was spotless", "aspect": "Cleanliness", "sentiment": "POSITIVE"},
+  {"text": "Sticky trays, unwashed spoons and overflowed trash bins near tables", "aspect": "Cleanliness", "sentiment": "NEGATIVE"},
+  {"text": "Dining hall hygiene is normal and tables are wiped occasionally", "aspect": "Cleanliness", "sentiment": "NEUTRAL"},
+  {"text": "Unhygienic kitchen counter with foul odor near garbage area", "aspect": "Cleanliness", "sentiment": "NEGATIVE"},
+  {"text": "Neat floors, sanitized cutlery and gloves worn by serving crew", "aspect": "Cleanliness", "sentiment": "POSITIVE"},
+  {"text": "Tray area looked cluttered during lunch rush though floor was clean", "aspect": "Cleanliness", "sentiment": "NEUTRAL"},
+
+  {"text": "Cashier and chef staff were courteous and helped me fix my order", "aspect": "Service", "sentiment": "POSITIVE"},
+  {"text": "Counter staff snapped rudely when I checked on my delayed meal", "aspect": "Service", "sentiment": "NEGATIVE"},
+  {"text": "Counter service was polite enough and handed token normally", "aspect": "Service", "sentiment": "NEUTRAL"},
+  {"text": "Very friendly crew and helpful attitude even during heavy rush", "aspect": "Service", "sentiment": "POSITIVE"},
+  {"text": "Rude behavior from cashier and zero helpfulness at pickup desk", "aspect": "Service", "sentiment": "NEGATIVE"},
+  {"text": "Billing crew kept quiet and processed the receipt as expected", "aspect": "Service", "sentiment": "NEUTRAL"},
+
+  {"text": "Generous portion size in the veg thali, super filling meal", "aspect": "Quantity", "sentiment": "POSITIVE"},
+  {"text": "Tiny portion of rajma rice, quantitty is way less than before", "aspect": "Quantity", "sentiment": "NEGATIVE"},
+  {"text": "Portion size was average, enough for a light afternoon bite", "aspect": "Quantity", "sentiment": "NEUTRAL"},
+  {"text": "Heavy bowl with plenty of paneer cubes, very satisfying portion", "aspect": "Quantity", "sentiment": "POSITIVE"},
+  {"text": "Half-filled cup and smaller samosa size felt insufficient", "aspect": "Quantity", "sentiment": "NEGATIVE"},
+  {"text": "Standard two piece serving matching the menu description", "aspect": "Quantity", "sentiment": "NEUTRAL"}
+]

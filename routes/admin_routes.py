@@ -180,6 +180,7 @@ def ai_control_center():
     crowd_observations = crowd_predictor.get_recent_crowd_observations(limit=8)
     ai_decisions = decision_support.generate_and_sync_recommendations(target_date)
     decision_stats = decision_support.get_decision_stats()
+    rec_eval = recommendation_engine.evaluate_offline(k=5)
     categories = query_db("SELECT * FROM food_categories ORDER BY display_order ASC") or []
 
     top_demanded_item = demand_predictions[0] if demand_predictions else None
@@ -215,6 +216,7 @@ def ai_control_center():
         crowd_observations=crowd_observations,
         ai_decisions=ai_decisions,
         decision_stats=decision_stats,
+        rec_eval=rec_eval,
         time_slots=crowd_predictor.TIME_SLOTS,
         top_demanded_item=top_demanded_item
     )

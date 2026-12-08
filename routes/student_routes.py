@@ -23,8 +23,17 @@ def dashboard():
     # 1. Categories
     categories = query_db("SELECT * FROM food_categories ORDER BY display_order ASC") or []
     
-    # 2. AI Recommended Items
-    ai_picks = recommendation_engine.get_recommendations_for_user(user_id, limit=6)
+    # 2. AI Recommended Items (supports optional budget & dietary override filters)
+    max_budget = request.args.get('budget', type=float)
+    diet_raw = (request.args.get('diet') or '').strip().lower()
+    dietary_override = diet_raw if diet_raw in ('all', 'veg', 'nonveg') else None
+
+    ai_picks = recommendation_engine.get_recommendations_for_user(
+        user_id,
+        limit=6,
+        max_budget=max_budget,
+        dietary_override=dietary_override,
+    )
 
     # 2b. Frequently Bought Together & Similar Suggestions based on top pick
     combo_suggestions = []
@@ -74,6 +83,8 @@ def dashboard():
         crowd_status=crowd_status,
         rescue_offers=rescue_offers,
         combo_suggestions=combo_suggestions,
+        active_budget=max_budget,
+        active_diet=dietary_override,
         now=datetime.datetime.now()
     )
 
@@ -86,7 +97,7 @@ def menu():
     sort_by = request.args.get('sort', 'popular') # popular, price_asc, price_desc, rating, prep_time
     max_price = request.args.get('max_price', type=float)
 
-    query = "SELECT * FROM food_items WHERE is_available = 1"
+    query = "SELECT * FROM food_items WHERE is_available = 1 AND stock_quantity > 0"
     params = []
 
     if category_id:
@@ -424,11 +435,14 @@ def feedback():
             flash('Please write a brief feedback comment.', 'warning')
             return redirect(url_for('student.feedback'))
 
-        # NLP Aspect & Sentiment Analysis (multi-aspect + primary aspect)
+        # NLP Aspect & Sentiment Analysis (multi-aspect + per-aspect clause sentiment)
         nlp_res = feedback_analyzer.analyze_detailed(comment, rating)
         aspect = nlp_res['primary_aspect']
         sentiment = nlp_res['sentiment']
-        aspects_json = json.dumps(nlp_res.get('aspects_detected') or [aspect])
+        aspects_json = json.dumps({
+            "aspects": nlp_res.get('aspects_detected') or [aspect],
+            "aspect_sentiments": nlp_res.get('aspect_sentiments') or {aspect: sentiment},
+        })
 
         execute_db("""
             INSERT INTO feedback (student_id, order_id, rating, aspect, aspects_detected_json, sentiment, comment, created_at)
