@@ -136,8 +136,8 @@
               <div class="card border-0 shadow-sm rounded-4 h-100 bg-white overflow-hidden position-relative">
                 <div class="position-relative">
                   <img src="{{ ro.image_url }}" class="w-100" style="height: 170px; object-fit: cover;" alt="{{ ro.food_name }}">
-                  <span class="position-absolute top-0 start-0 m-2 badge bg-danger rounded-pill px-2 py-1 shadow-sm">
-                    ⚡ {{ ro.discount_percent }}% OFF
+                  <span class="position-absolute top-0 start-0 m-2 badge {% if ro.urgency_level == 'EXPIRING_SOON' %}bg-warning text-dark{% else %}bg-danger{% endif %} rounded-pill px-2 py-1 shadow-sm">
+                    ⚡ {{ ro.discount_percent }}% OFF{% if ro.urgency_level == 'EXPIRING_SOON' %} • Expiring Soon{% endif %}
                   </span>
                   <span class="position-absolute top-0 end-0 m-2 badge bg-dark bg-opacity-75 text-white rounded-pill px-2 py-1 small">
                     <i class="fa-solid fa-stopwatch me-1 text-warning"></i> {{ ro.time_remaining_str }}

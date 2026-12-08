@@ -96,59 +96,92 @@
     <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
       <div>
         <div class="badge bg-success-subtle text-success px-3 py-1 rounded-pill mb-1 fw-bold">
-          <i class="fa-solid fa-leaf me-1"></i> Smart Food Rescue & Anti-Waste Engine
+          <i class="fa-solid fa-leaf me-1"></i> Smart Food Rescue Funnel &amp; Sustainability Analytics
         </div>
-        <h5 class="fw-bold mb-0">Campus Food Waste Prevention & Resale Analytics</h5>
+        <h5 class="fw-bold mb-0">Campus Food Waste Prevention, Claim Conversion &amp; Resale Policy</h5>
+        {% if rescue_kpis.claim_model_status %}
+          <small class="text-muted">
+            Claim Probability Engine: <span class="badge {% if rescue_kpis.claim_model_status.is_ml_trained %}bg-primary{% else %}bg-secondary{% endif %}">{{ rescue_kpis.claim_model_status.model_label }}</span>
+            ({{ rescue_kpis.claim_model_status.finalized_samples }}/{{ rescue_kpis.claim_model_status.ml_threshold }} finalized offers)
+          </small>
+        {% endif %}
       </div>
       <span class="badge bg-success rounded-pill px-3 py-2 fw-semibold">
-        <i class="fa-solid fa-shield-halved me-1"></i> FSSAI Waste Reduction Policy
+        <i class="fa-solid fa-shield-halved me-1"></i> Recovery: {{ rescue_kpis.portion_recovery_rate_pct }}% | Safety Verified Only
       </span>
     </div>
 
-    <div class="row g-3 text-center">
+    <div class="row g-3 text-center mb-3">
       <div class="col-xl-2 col-md-4 col-6">
-        <div class="p-3 bg-light rounded-3 border">
-          <div class="text-muted small">Meals Rescued</div>
-          <h4 class="fw-bold text-success mb-0">{{ rescue_kpis.total_meals_resold }}</h4>
-          <small class="text-muted">{{ rescue_kpis.total_offers_created }} offers created</small>
+        <div class="p-3 bg-light rounded-3 border h-100">
+          <div class="text-muted small">Offers Published / Claimed</div>
+          <h4 class="fw-bold text-dark mb-0">{{ rescue_kpis.offers_published_count }} / <span class="text-success">{{ rescue_kpis.offers_claimed_count }}</span></h4>
+          <small class="text-success fw-semibold">{{ rescue_kpis.conversion_rate_pct }}% conversion</small>
         </div>
       </div>
       <div class="col-xl-2 col-md-4 col-6">
-        <div class="p-3 bg-light rounded-3 border">
-          <div class="text-muted small">Waste Prevented</div>
+        <div class="p-3 bg-light rounded-3 border h-100">
+          <div class="text-muted small">Rescued vs. Unclaimed</div>
+          <h4 class="fw-bold text-success mb-0">{{ rescue_kpis.rescued_portions }} <span class="text-muted fs-6">/ {{ rescue_kpis.unclaimed_portions }}</span></h4>
+          <small class="text-muted">{{ rescue_kpis.offers_expired_count }} expired offers ({{ rescue_kpis.discarded_portions }} discarded)</small>
+        </div>
+      </div>
+      <div class="col-xl-2 col-md-4 col-6">
+        <div class="p-3 bg-light rounded-3 border h-100">
+          <div class="text-muted small">Measured Waste Avoided</div>
           <h4 class="fw-bold text-success mb-0">{{ rescue_kpis.food_waste_saved_kg }} kg</h4>
-          <small class="text-muted">Landfill avoided</small>
+          <small class="text-muted">₹{{ "%.2f"|format(rescue_kpis.food_waste_saved_valuation) }} food value</small>
         </div>
       </div>
       <div class="col-xl-2 col-md-4 col-6">
-        <div class="p-3 bg-light rounded-3 border">
-          <div class="text-muted small">Food Value Saved</div>
-          <h4 class="fw-bold text-dark mb-0">₹{{ "%.2f"|format(rescue_kpis.food_waste_saved_valuation) }}</h4>
-          <small class="text-muted">Direct dish value</small>
-        </div>
-      </div>
-      <div class="col-xl-2 col-md-4 col-6">
-        <div class="p-3 bg-light rounded-3 border">
-          <div class="text-muted small">Rescue Revenue</div>
+        <div class="p-3 bg-light rounded-3 border h-100">
+          <div class="text-muted small">Rescue Revenue (10% Off)</div>
           <h4 class="fw-bold text-primary mb-0">₹{{ "%.2f"|format(rescue_kpis.total_rescue_revenue) }}</h4>
           <small class="text-muted">Resale proceeds</small>
         </div>
       </div>
       <div class="col-xl-2 col-md-4 col-6">
-        <div class="p-3 bg-light rounded-3 border">
+        <div class="p-3 bg-light rounded-3 border h-100">
           <div class="text-muted small">Cancellation Fees (20%)</div>
           <h4 class="fw-bold text-danger mb-0">₹{{ "%.2f"|format(rescue_kpis.total_cancellation_fees) }}</h4>
-          <small class="text-muted">Retained policy fees</small>
+          <small class="text-muted">{{ rescue_kpis.total_cancelled_orders }} cancelled orders</small>
         </div>
       </div>
       <div class="col-xl-2 col-md-4 col-6">
-        <div class="p-3 bg-light rounded-3 border">
+        <div class="p-3 bg-light rounded-3 border h-100">
           <div class="text-muted small">Refunds Issued (80%)</div>
           <h4 class="fw-bold text-info mb-0">₹{{ "%.2f"|format(rescue_kpis.total_refunds_issued) }}</h4>
           <small class="text-muted">To student wallets</small>
         </div>
       </div>
     </div>
+
+    {% if rescue_kpis.waste_measurement_method %}
+      <div class="small text-muted mb-2"><i class="fa-solid fa-scale-balanced text-success me-1"></i> <b>Measurement Method:</b> {{ rescue_kpis.waste_measurement_method }}</div>
+    {% endif %}
+
+    {% if rescue_kpis.recent_offers_audit %}
+      <div class="table-responsive">
+        <table class="table table-sm align-middle small mb-0">
+          <thead class="table-light">
+            <tr><th>Dish</th><th>Rescue Price</th><th>Portions (Claimed / Left)</th><th>Safety</th><th>Strategy &amp; Window</th><th>Claim Prob</th><th>Status</th></tr>
+          </thead>
+          <tbody>
+            {% for ro in rescue_kpis.recent_offers_audit[:5] %}
+              <tr>
+                <td class="fw-semibold">{{ ro.food_name }}</td>
+                <td>₹{{ "%.2f"|format(ro.rescue_price) }} <span class="text-muted text-decoration-line-through">₹{{ "%.0f"|format(ro.original_price) }}</span></td>
+                <td><b>{{ ro.quantity_claimed }}</b> claimed / {{ ro.quantity_available }} left</td>
+                <td><span class="badge {% if ro.safety_verified == 1 %}bg-success-subtle text-success{% else %}bg-warning text-dark{% endif %}">{% if ro.safety_verified == 1 %}Verified{% else %}Pending{% endif %}</span></td>
+                <td class="text-muted">{{ ro.strategy_variant or 'adaptive_bayesian' }} ({{ ro.recommended_window_minutes or 45 }}m)</td>
+                <td>{{ ((ro.predicted_claim_prob or 0.7) * 100)|int }}%</td>
+                <td><span class="badge {% if ro.offer_status == 'CLAIMED' %}bg-success{% elif ro.offer_status == 'AVAILABLE' %}bg-primary{% elif ro.offer_status == 'EXPIRED' %}bg-secondary{% else %}bg-danger{% endif %} rounded-pill">{{ ro.offer_status }}</span></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
   </div>
 
   <!-- Charts Row -->

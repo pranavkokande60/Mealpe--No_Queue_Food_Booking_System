@@ -1,5 +1,6 @@
 import datetime
 import random
+import threading
 import uuid
 from typing import List, Dict, Any, Optional
 from database.db import query_db, execute_db, db_transaction
@@ -12,14 +13,24 @@ class RescueService:
     Intelligent Food Rescue Optimization Service:
     - Preserves cancellation & pricing policy: 80% student refund, 20% fee, 10% resale discount
     - Enforces authorized kitchen-staff food safety confirmation before peer visibility
-    - Uses RescueOptimizationEngine for predictive claim likelihood & adaptive expiry windows
-    - Concurrency-safe atomic transactions preventing duplicate purchases or double claims
-    - Tracks full environmental & operational conversion KPIs
+    - Ranks active rescue offers by expiry urgency, claim probability, savings & remaining portions
+    - Concurrency-safe atomic transactions + RLock preventing duplicate purchases or double claims
+    - Tracks full funnel KPIs (published, claimed, conversion, unclaimed/rescued portions) & measured
+      food-category-weighted waste avoided (strictly over verified claimed portions)
     """
 
     DEFAULT_EXPIRY_MINUTES = 45
     DEFAULT_DISCOUNT_PERCENT = getattr(Config, "RESCUE_DISCOUNT_PERCENT", 10)
     AVG_MEAL_WEIGHT_KG = 0.35
+    CATEGORY_PORTION_WEIGHT_KG = {
+        "Main Course": 0.40,
+        "Value Combos": 0.45,
+        "Breakfast": 0.25,
+        "Snacks & Quick Bites": 0.25,
+        "Beverages & Shakes": 0.25,
+        "Desserts & Bakery": 0.15,
+    }
+    _claim_lock = threading.RLock()
 
     def _sync_expired_offers(self):
         """Marks any non-claimed offers whose freshness deadline has passed as EXPIRED."""
@@ -264,7 +275,7 @@ class RescueService:
         discount_pct = self.DEFAULT_DISCOUNT_PERCENT
         rescue_price = round(orig_price * (1.0 - (discount_pct / 100.0)), 2)
 
-        with db_transaction():
+        with self._claim_lock, db_transaction():
             updated = execute_db("""
                 UPDATE food_items
                 SET stock_quantity = GREATEST(0, stock_quantity - %s),
@@ -318,7 +329,7 @@ class RescueService:
         }
 
     def get_active_offers(self) -> List[Dict[str, Any]]:
-        """Retrieves all active, non-expired, staff-safety-verified Food Rescue Offers."""
+        """Retrieves all active, non-expired, staff-safety-verified Food Rescue Offers ranked by urgency & claim score."""
         self._sync_expired_offers()
 
         offers = query_db("""
@@ -331,10 +342,15 @@ class RescueService:
             WHERE ro.offer_status = 'AVAILABLE'
               AND ro.safety_verified = 1
               AND ro.quantity_available > 0
-            ORDER BY ro.created_at DESC
+            ORDER BY ro.expires_at ASC, ro.created_at DESC
         """) or []
 
+        from ai.rescue_optimizer import rescue_optimizer
+        claim_status = rescue_optimizer.get_claim_model_status()
+        mode_short = "ML LogisticRegression" if claim_status.get("is_ml_trained") else "Rule-Based Posterior"
+
         now = datetime.datetime.now()
+        ranked_offers: List[Dict[str, Any]] = []
         for o in offers:
             exp_str = str(o["expires_at"])
             try:
@@ -342,17 +358,38 @@ class RescueService:
                     exp_dt = o["expires_at"]
                 else:
                     exp_dt = datetime.datetime.strptime(exp_str.split(".")[0], "%Y-%m-%d %H:%M:%S")
-                seconds_left = max(0, int((exp_dt - now).total_seconds()))
+                raw_secs = (exp_dt - now).total_seconds()
+                if raw_secs <= 0:
+                    execute_db("UPDATE food_rescue_offers SET offer_status = 'EXPIRED' WHERE id = %s", (o["id"],))
+                    continue
+                seconds_left = int(raw_secs)
                 mins_left = seconds_left // 60
                 o["seconds_remaining"] = seconds_left
+                o["mins_remaining"] = mins_left
                 o["time_remaining_str"] = f"{mins_left} mins left" if mins_left > 0 else "Expiring soon"
             except Exception:
-                o["seconds_remaining"] = 1800
+                seconds_left = 1800
+                mins_left = 30
+                o["seconds_remaining"] = seconds_left
+                o["mins_remaining"] = mins_left
                 o["time_remaining_str"] = "30 mins left"
 
             o["savings_amount"] = round(float(o["original_price"]) - float(o["rescue_price"]), 2)
+            o["urgency_level"] = "EXPIRING_SOON" if seconds_left <= 900 else "ACTIVE"
+            o["model_mode_label"] = mode_short
 
-        return offers
+            urgency_pts = 40.0 if seconds_left <= 900 else (25.0 if seconds_left <= 1800 else max(0.0, 20.0 - (mins_left / 4.0)))
+            prob_pts = float(o.get("predicted_claim_prob") or 0.70) * 35.0
+            qty_pts = min(15.0, int(o.get("quantity_available") or 1) * 4.0)
+            rating_pts = max(0.0, (float(o.get("rating") or 4.2) - 3.5) * 6.0)
+            o["rescue_priority_score"] = round(urgency_pts + prob_pts + qty_pts + rating_pts, 2)
+            ranked_offers.append(o)
+
+        ranked_offers.sort(key=lambda x: (-x["rescue_priority_score"], x["seconds_remaining"]))
+        for idx, o in enumerate(ranked_offers, start=1):
+            o["priority_rank"] = idx
+
+        return ranked_offers
 
     def get_offer_by_id(self, offer_id: int) -> Optional[Dict[str, Any]]:
         self._sync_expired_offers()
@@ -379,7 +416,24 @@ class RescueService:
 
         self._sync_expired_offers()
 
-        with db_transaction():
+        # Pre-check timestamp expiration cleanly outside transaction so EXPIRED state persists
+        pre_offer = query_db("SELECT id, expires_at, offer_status FROM food_rescue_offers WHERE id = %s", (offer_id,), one=True)
+        if pre_offer and pre_offer["offer_status"] in ("AVAILABLE", "PENDING_SAFETY_CHECK"):
+            try:
+                exp_dt = (
+                    pre_offer["expires_at"]
+                    if hasattr(pre_offer["expires_at"], "strftime")
+                    else datetime.datetime.strptime(str(pre_offer["expires_at"]).split(".")[0], "%Y-%m-%d %H:%M:%S")
+                )
+                if datetime.datetime.now() > exp_dt:
+                    execute_db("UPDATE food_rescue_offers SET offer_status = 'EXPIRED' WHERE id = %s", (offer_id,))
+                    raise ValueError("This food rescue offer has expired.")
+            except ValueError:
+                raise
+            except Exception:
+                pass
+
+        with self._claim_lock, db_transaction():
             offer = query_db("""
                 SELECT ro.*, f.name as food_name, f.image_url, f.is_veg
                 FROM food_rescue_offers ro
@@ -520,7 +574,10 @@ class RescueService:
         }
 
     def get_rescue_kpis(self) -> Dict[str, Any]:
-        """Computes environmental impact, conversion funnel & financial rescue KPIs."""
+        """
+        Computes complete Food Rescue conversion funnel, portion accounting & empirically
+        measured food waste avoided (strictly over verified claimed rescue portions).
+        """
         self._sync_expired_offers()
 
         cancel_stats = query_db("""
@@ -535,9 +592,14 @@ class RescueService:
         offer_stats = query_db("""
             SELECT
                 COUNT(id) as total_offers_created,
+                COUNT(CASE WHEN safety_verified = 1 AND offer_status IN ('AVAILABLE', 'CLAIMED', 'EXPIRED') THEN 1 END) as offers_published_count,
+                COUNT(CASE WHEN offer_status = 'AVAILABLE' AND safety_verified = 1 AND quantity_available > 0 THEN 1 END) as active_available_count,
                 COALESCE(SUM(quantity_available), 0) as total_qty_available,
                 COALESCE(SUM(quantity_claimed), 0) as total_meals_resold,
-                COUNT(CASE WHEN offer_status = 'CLAIMED' THEN 1 END) as offers_claimed_count,
+                COALESCE(SUM(CASE WHEN offer_status = 'EXPIRED' THEN quantity_available ELSE 0 END), 0) as expired_unclaimed_portions,
+                COALESCE(SUM(CASE WHEN offer_status = 'AVAILABLE' THEN quantity_available ELSE 0 END), 0) as active_unclaimed_portions,
+                COALESCE(SUM(CASE WHEN offer_status = 'DISCARDED' THEN quantity_available ELSE 0 END), 0) as discarded_portions,
+                COUNT(CASE WHEN offer_status = 'CLAIMED' OR quantity_claimed > 0 THEN 1 END) as offers_claimed_count,
                 COUNT(CASE WHEN offer_status = 'EXPIRED' THEN 1 END) as offers_expired_count,
                 COUNT(CASE WHEN offer_status = 'PENDING_SAFETY_CHECK' THEN 1 END) as pending_safety_count,
                 COUNT(CASE WHEN offer_status = 'DISCARDED' THEN 1 END) as discarded_count,
@@ -545,38 +607,88 @@ class RescueService:
                 COALESCE(SUM(quantity_claimed * original_price), 0.0) as total_food_value_saved
             FROM food_rescue_offers
         """, one=True) or {
-            "total_offers_created": 0, "total_qty_available": 0, "total_meals_resold": 0,
-            "offers_claimed_count": 0, "offers_expired_count": 0, "pending_safety_count": 0,
-            "discarded_count": 0, "total_rescue_revenue": 0.0, "total_food_value_saved": 0.0,
+            "total_offers_created": 0, "offers_published_count": 0, "active_available_count": 0,
+            "total_qty_available": 0, "total_meals_resold": 0, "expired_unclaimed_portions": 0,
+            "active_unclaimed_portions": 0, "discarded_portions": 0, "offers_claimed_count": 0,
+            "offers_expired_count": 0, "pending_safety_count": 0, "discarded_count": 0,
+            "total_rescue_revenue": 0.0, "total_food_value_saved": 0.0,
         }
 
+        # Category-calibrated measured waste avoided strictly from verified claimed portions
+        claimed_rows = query_db("""
+            SELECT ro.quantity_claimed, fc.name as category_name
+            FROM food_rescue_offers ro
+            JOIN food_items f ON ro.food_id = f.id
+            LEFT JOIN food_categories fc ON f.category_id = fc.id
+            WHERE ro.safety_verified = 1 AND ro.quantity_claimed > 0
+        """) or []
+        measured_kg = 0.0
+        for cr in claimed_rows:
+            qty_c = int(cr.get("quantity_claimed") or 0)
+            cat_w = self.CATEGORY_PORTION_WEIGHT_KG.get(str(cr.get("category_name") or ""), self.AVG_MEAL_WEIGHT_KG)
+            measured_kg += qty_c * cat_w
+
         total_created = int(offer_stats.get("total_offers_created") or 0)
+        offers_published = int(offer_stats.get("offers_published_count") or 0)
         offers_claimed = int(offer_stats.get("offers_claimed_count") or 0)
         offers_expired = int(offer_stats.get("offers_expired_count") or 0)
         total_meals_resold = int(offer_stats.get("total_meals_resold") or 0)
-        food_waste_saved_kg = round(total_meals_resold * self.AVG_MEAL_WEIGHT_KG, 2)
-        conversion_rate_pct = round((offers_claimed / total_created) * 100.0, 1) if total_created > 0 else 0.0
-        expiry_rate_pct = round((offers_expired / total_created) * 100.0, 1) if total_created > 0 else 0.0
+        expired_unclaimed = int(offer_stats.get("expired_unclaimed_portions") or 0)
+        active_unclaimed = int(offer_stats.get("active_unclaimed_portions") or 0)
+        unclaimed_portions = expired_unclaimed + active_unclaimed
+        discarded_portions = int(offer_stats.get("discarded_portions") or 0)
+
+        denom_offers = offers_published if offers_published > 0 else total_created
+        conversion_rate_pct = round((offers_claimed / denom_offers) * 100.0, 1) if denom_offers > 0 else 0.0
+        expiry_rate_pct = round((offers_expired / denom_offers) * 100.0, 1) if denom_offers > 0 else 0.0
+        finalized_portions = total_meals_resold + expired_unclaimed
+        portion_recovery_rate_pct = round((total_meals_resold / finalized_portions) * 100.0, 1) if finalized_portions > 0 else 0.0
 
         from ai.rescue_optimizer import rescue_optimizer
         strategy_breakdown = rescue_optimizer.get_strategy_experiment_results()
+        claim_model_status = rescue_optimizer.get_claim_model_status()
+
+        recent_offers_audit = query_db("""
+            SELECT id, food_name, original_price, rescue_price, quantity_claimed, quantity_available,
+                   offer_status, safety_verified, strategy_variant, predicted_claim_prob,
+                   recommended_window_minutes, created_at
+            FROM food_rescue_offers
+            ORDER BY id DESC LIMIT 8
+        """) or []
+
+        measurement_method = (
+            "Measured strictly over safety-verified CLAIMED rescue portions using category portion weights "
+            "(Main Course 0.40kg, Value Combos 0.45kg, Breakfast/Snacks/Beverages 0.25kg, Desserts 0.15kg); "
+            "expired, unverified, and discarded portions are excluded."
+        )
 
         return {
             "total_cancelled_orders": cancel_stats["total_cancelled"],
             "total_cancellation_fees": float(cancel_stats["total_cancellation_fees"]),
             "total_refunds_issued": float(cancel_stats["total_refunds_issued"]),
             "total_offers_created": total_created,
-            "total_meals_resold": total_meals_resold,
+            "offers_published_count": offers_published,
+            "active_available_count": int(offer_stats.get("active_available_count") or 0),
             "offers_claimed_count": offers_claimed,
             "offers_expired_count": offers_expired,
             "pending_safety_count": int(offer_stats.get("pending_safety_count") or 0),
             "discarded_count": int(offer_stats.get("discarded_count") or 0),
+            "total_meals_resold": total_meals_resold,
+            "rescued_portions": total_meals_resold,
+            "unclaimed_portions": unclaimed_portions,
+            "expired_unclaimed_portions": expired_unclaimed,
+            "active_unclaimed_portions": active_unclaimed,
+            "discarded_portions": discarded_portions,
             "conversion_rate_pct": conversion_rate_pct,
             "expiry_rate_pct": expiry_rate_pct,
+            "portion_recovery_rate_pct": portion_recovery_rate_pct,
             "strategy_experiments": strategy_breakdown,
+            "claim_model_status": claim_model_status,
+            "recent_offers_audit": recent_offers_audit,
             "total_rescue_revenue": float(offer_stats["total_rescue_revenue"]),
             "food_waste_saved_valuation": float(offer_stats["total_food_value_saved"]),
-            "food_waste_saved_kg": food_waste_saved_kg,
+            "food_waste_saved_kg": round(measured_kg, 2),
+            "waste_measurement_method": measurement_method,
         }
 
 

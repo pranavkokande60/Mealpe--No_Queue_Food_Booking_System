@@ -467,30 +467,35 @@
   <div class="card border-0 shadow-sm rounded-4 p-4 bg-white mb-4" style="border-left: 6px solid #f97316 !important;">
     <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
       <div>
-        <h5 class="fw-bold mb-0"><i class="fa-solid fa-bolt text-warning me-2"></i> Smart Food Rescue Performance & Surplus Pipeline</h5>
-        <small class="text-muted">Staff-verified circular rescue funnel, conversion rate & proactive waste prevention</small>
+        <h5 class="fw-bold mb-0"><i class="fa-solid fa-bolt text-warning me-2"></i> Smart Food Rescue Performance &amp; Surplus Pipeline</h5>
+        <small class="text-muted">
+          Staff-verified circular rescue funnel &amp; proactive waste prevention
+          {% if rescue_kpis.claim_model_status %}
+            • Estimator: <span class="badge {% if rescue_kpis.claim_model_status.is_ml_trained %}bg-primary{% else %}bg-secondary{% endif %}">{{ rescue_kpis.claim_model_status.model_label }}</span>
+          {% endif %}
+        </small>
       </div>
       <div class="d-flex gap-2">
         {% if pending_safety %}
           <span class="badge bg-danger rounded-pill px-3 py-2">{{ pending_safety|length }} Awaiting Staff Safety Check</span>
         {% endif %}
-        <span class="badge bg-success rounded-pill px-3 py-2">Conversion: {{ rescue_kpis.conversion_rate_pct }}%</span>
+        <span class="badge bg-success rounded-pill px-3 py-2">Conversion: {{ rescue_kpis.conversion_rate_pct }}% | Recovery: {{ rescue_kpis.portion_recovery_rate_pct }}%</span>
       </div>
     </div>
 
     <div class="row g-3 text-center mb-3">
       <div class="col-lg-2 col-md-4 col-6">
         <div class="p-3 bg-light rounded-3 border">
-          <div class="text-muted small">Meals Resold</div>
-          <h4 class="fw-bold text-success mb-0">{{ rescue_kpis.total_meals_resold }}</h4>
-          <small class="text-muted">{{ rescue_kpis.total_offers_created }} listed</small>
+          <div class="text-muted small">Published / Claimed</div>
+          <h4 class="fw-bold text-success mb-0">{{ rescue_kpis.offers_published_count }} / {{ rescue_kpis.offers_claimed_count }}</h4>
+          <small class="text-muted">{{ rescue_kpis.rescued_portions }} rescued | {{ rescue_kpis.unclaimed_portions }} unclaimed</small>
         </div>
       </div>
       <div class="col-lg-2 col-md-4 col-6">
         <div class="p-3 bg-light rounded-3 border">
-          <div class="text-muted small">Waste Saved</div>
+          <div class="text-muted small">Waste Avoided</div>
           <h4 class="fw-bold text-success mb-0">{{ rescue_kpis.food_waste_saved_kg }} kg</h4>
-          <small class="text-muted">Expired: {{ rescue_kpis.offers_expired_count }}</small>
+          <small class="text-muted">Expired: {{ rescue_kpis.offers_expired_count }} ({{ rescue_kpis.expired_unclaimed_portions }}p)</small>
         </div>
       </div>
       <div class="col-lg-2 col-md-4 col-6">

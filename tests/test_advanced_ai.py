@@ -678,6 +678,133 @@ class MealPe2AdvancedTests(unittest.TestCase):
         self.assertIn(b"Sentiment Confusion Matrix", res.data)
         self.assertIn(b"Most Frequently Reported Problems", res.data)
 
+    def test_12_food_rescue_surplus_rule_vs_ml_ranking_concurrency_and_kpis(self):
+        import concurrent.futures
+
+        # 1. Verify rule-based mode cleanly distinguished when finalized rescue offers < 50
+        init_status = rescue_optimizer.get_claim_model_status()
+        if init_status["finalized_samples"] < rescue_optimizer.MIN_SAMPLES_FOR_ML:
+            self.assertFalse(init_status["is_ml_trained"])
+            self.assertEqual(init_status["model_mode"], "rule_based_beta_binomial")
+
+        # 2. Verify surplus detection uses actual sales, predicted demand, stock & availability
+        surplus = rescue_optimizer.get_proactive_surplus_recommendations()
+        self.assertGreater(len(surplus), 0)
+        self.assertIn("actual_sales_today", surplus[0])
+        self.assertIn("mins_to_close", surplus[0])
+        self.assertIn("model_mode", surplus[0])
+
+        # 3. Verify unsafe (DISCARDED) & expired offers can never be purchased or listed
+        execute_db("UPDATE users SET wallet_balance = wallet_balance + 500 WHERE id IN (6, 7, 8, 9)")
+        ord_res = order_service.place_order(student_id=6, cart_items=[{"id": 1, "quantity": 1}], payment_method="wallet")
+        order_service.update_order_status(ord_res["order_id"], "PREPARING")
+        cancel_res = order_service.cancel_order(ord_res["order_id"], user_id=6, role="student", reason="Unsafe discard test")
+        self.assertAlmostEqual(cancel_res["cancellation_fee"], round(float(ord_res["final_amount"]) * 0.20, 2), places=2)
+        self.assertAlmostEqual(cancel_res["refund_amount"], round(float(ord_res["final_amount"]) * 0.80, 2), places=2)
+
+        offer_unsafe = query_db("SELECT id FROM food_rescue_offers WHERE original_order_id = %s", (ord_res["order_id"],), one=True)
+        disc_res = rescue_service.verify_offer_safety(offer_unsafe["id"], staff_user_id=3, is_safe=False, notes="Dropped below safe temp")
+        self.assertEqual(disc_res["status"], "DISCARDED")
+        self.assertNotIn(int(offer_unsafe["id"]), [int(o["id"]) for o in rescue_service.get_active_offers()])
+        with self.assertRaises(ValueError):
+            rescue_service.purchase_rescue_offer(offer_unsafe["id"], buyer_student_id=7, quantity=1, payment_method="wallet")
+
+        # Expired timestamp check persists EXPIRED state
+        past_exp = (datetime.datetime.now() - datetime.timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S")
+        exp_oid = execute_db("""
+            INSERT INTO food_rescue_offers
+            (original_order_id, original_student_id, food_id, food_name, quantity_available, quantity_claimed,
+             original_price, rescue_price, discount_percent, offer_status, collection_point, expires_at,
+             safety_verified, predicted_claim_prob, recommended_window_minutes, strategy_variant, created_at)
+            VALUES (NULL, 3, 1, 'Masala Dosa', 1, 0, 60.0, 54.0, 10, 'AVAILABLE', 'Counter', %s, 1, 0.75, 45, 'standard_45m', NOW())
+        """, (past_exp,))
+        with self.assertRaises(ValueError):
+            rescue_service.purchase_rescue_offer(exp_oid, buyer_student_id=7, quantity=1, payment_method="wallet")
+        self.assertEqual(query_db("SELECT offer_status FROM food_rescue_offers WHERE id = %s", (exp_oid,), one=True)["offer_status"], "EXPIRED")
+
+        # 4. Ranking: urgent (<15m) verified offer ranks above longer-window verified offer
+        urgent_exp = (datetime.datetime.now() + datetime.timedelta(minutes=8)).strftime("%Y-%m-%d %H:%M:%S")
+        later_exp = (datetime.datetime.now() + datetime.timedelta(minutes=50)).strftime("%Y-%m-%d %H:%M:%S")
+        urg_id = execute_db("""
+            INSERT INTO food_rescue_offers
+            (original_order_id, original_student_id, food_id, food_name, quantity_available, quantity_claimed,
+             original_price, rescue_price, discount_percent, offer_status, collection_point, expires_at,
+             safety_verified, predicted_claim_prob, recommended_window_minutes, strategy_variant, created_at)
+            VALUES (NULL, 3, 1, 'Masala Dosa', 1, 0, 60.0, 54.0, 10, 'AVAILABLE', 'Counter', %s, 1, 0.85, 25, 'urgent_short_window', NOW())
+        """, (urgent_exp,))
+        lat_id = execute_db("""
+            INSERT INTO food_rescue_offers
+            (original_order_id, original_student_id, food_id, food_name, quantity_available, quantity_claimed,
+             original_price, rescue_price, discount_percent, offer_status, collection_point, expires_at,
+             safety_verified, predicted_claim_prob, recommended_window_minutes, strategy_variant, created_at)
+            VALUES (NULL, 3, 5, 'Mumbai Vada Pav', 1, 0, 25.0, 22.5, 10, 'AVAILABLE', 'Counter', %s, 1, 0.65, 45, 'standard_45m', NOW())
+        """, (later_exp,))
+        active_offers = rescue_service.get_active_offers()
+        active_ids = [int(o["id"]) for o in active_offers]
+        self.assertLess(active_ids.index(urg_id), active_ids.index(lat_id))
+        self.assertEqual(active_offers[active_ids.index(urg_id)]["urgency_level"], "EXPIRING_SOON")
+
+        # 5. Concurrent multi-student claim race on single portion (only 1 buyer may succeed!)
+        def _race_claim(uid):
+            with self.app.app_context():
+                try:
+                    rescue_service.purchase_rescue_offer(urg_id, buyer_student_id=uid, quantity=1, payment_method="wallet")
+                    return "WIN"
+                except ValueError:
+                    return "LOST"
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            race_outcomes = list(pool.map(_race_claim, [6, 7, 8, 9]))
+        self.assertEqual(race_outcomes.count("WIN"), 1)
+        self.assertEqual(race_outcomes.count("LOST"), 3)
+        urg_row = query_db("SELECT offer_status, quantity_available, quantity_claimed FROM food_rescue_offers WHERE id = %s", (urg_id,), one=True)
+        self.assertEqual(urg_row["offer_status"], "CLAIMED")
+        self.assertEqual(int(urg_row["quantity_available"]), 0)
+        self.assertEqual(int(urg_row["quantity_claimed"]), 1)
+
+        # Clean up temporary un-claimed test offer lat_id so it doesn't pollute
+        execute_db("UPDATE food_rescue_offers SET offer_status = 'EXPIRED' WHERE id = %s", (lat_id,))
+
+        # 6. Funnel KPIs, explicit measurement method & Admin Dashboard rendering
+        kpis = rescue_service.get_rescue_kpis()
+        for k in ("offers_published_count", "offers_claimed_count", "conversion_rate_pct", "rescued_portions", "unclaimed_portions", "food_waste_saved_kg", "waste_measurement_method", "claim_model_status"):
+            self.assertIn(k, kpis)
+        self.assertGreater(kpis["food_waste_saved_kg"], 0.0)
+
+        with self.client.session_transaction() as sess:
+            sess["user_id"] = 1
+            sess["user_role"] = "admin"
+        dash = self.client.get("/admin/dashboard")
+        self.assertEqual(dash.status_code, 200)
+        self.assertIn(b"Measured Waste Avoided", dash.data)
+        self.assertIn(b"Offers Published / Claimed", dash.data)
+
+        # 7. Verify >=50 balanced finalized offers activates chronological ML claim classifier cleanly
+        temp_ids = []
+        try:
+            for idx in range(52):
+                st = "CLAIMED" if idx % 3 != 0 else "EXPIRED"
+                clm_q = 1 if st == "CLAIMED" else 0
+                av_q = 0 if st == "CLAIMED" else 1
+                p_orig = 30.0 if idx % 3 != 0 else 95.0
+                win_m = 45 if idx % 3 != 0 else 25
+                tid = execute_db("""
+                    INSERT INTO food_rescue_offers
+                    (original_order_id, original_student_id, food_id, food_name, quantity_available, quantity_claimed,
+                     original_price, rescue_price, discount_percent, offer_status, collection_point, expires_at,
+                     safety_verified, predicted_claim_prob, recommended_window_minutes, strategy_variant, created_at)
+                    VALUES (NULL, 3, 1, 'ML Gate Test', %s, %s, %s, %s, 10, %s, 'Counter', NOW(), 1, 0.7, %s, 'adaptive_bayesian', NOW())
+                """, (av_q, clm_q, p_orig, round(p_orig * 0.9, 2), st, win_m))
+                temp_ids.append(tid)
+            ml_status = rescue_optimizer.get_claim_model_status()
+            self.assertTrue(ml_status["is_ml_trained"])
+            self.assertEqual(ml_status["model_mode"], "supervised_logistic_regression")
+            self.assertIn("holdout_accuracy", ml_status)
+        finally:
+            if temp_ids:
+                ph = ", ".join(["%s"] * len(temp_ids))
+                execute_db(f"DELETE FROM food_rescue_offers WHERE id IN ({ph})", tuple(temp_ids))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
