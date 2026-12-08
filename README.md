@@ -31,7 +31,7 @@ An enterprise-grade, modern, AI-powered Smart Canteen Management Platform design
 ### 2. 👑 Executive Admin Portal
 - **Executive Analytics Dashboard:** Real-time revenue cards, today's order counts, 7-day revenue trend line charts, category sales distributions, and top 5 campus favorites.
 - **Food Rescue & Cancellation Audits:** Track total meals saved, 20% cancellation fees collected, 80% refunds issued, and zero-waste impact metrics.
-- **AI Control Center:** Tomorrow's machine learning demand predictions with plain-English explainability rationales (e.g., *"High demand expected due to Friday lunch rush and 42 advance seat bookings"*), hourly crowd heatmaps, and food waste reduction advice.
+- **AI Control Center:** Tomorrow's machine learning demand predictions with confidence bands and SHAP feature explanations, actual-vs-predicted daily demand chart, predicted 30-min crowd density & surge alerts, kitchen workload monitoring, predictive BOM inventory reorders, customer sentiment synthesis, and registered model metrics.
 - **Food Catalog & Menu CRUD:** Add, edit, or delete dishes, update ingredients, calories, prep-times, prices, and toggle live availability.
 - **Smart Inventory & Stock Replenishment:** Raw material valuation, low-stock threshold triggers, restock logging, unit costs, and spoilage deductions.
 - **Feedback Sentiment & Aspect NLP Analytics:** Aspect breakdown (*Taste, Price, Waiting Time, Quality, Cleanliness, Service, Quantity*) and sentiment distribution (% positive, % neutral, % negative).
@@ -42,7 +42,8 @@ An enterprise-grade, modern, AI-powered Smart Canteen Management Platform design
 ---
 
 ### 3. 👨‍🍳 Kitchen Display System (KDS - Canteen Staff)
-- **Live Kanban Kitchen Queue:** Auto-polling order tickets categorized into active columns with 1-click status transitions (`Accept Order`, `Start Cooking`, `Mark Ready`, `Handover & Complete`).
+- **Live Kanban Kitchen Queue:** Auto-polling order tickets with congestion level badge (`LOW` / `MODERATE` / `CONGESTED`) and 1-click status transitions (`Accept Order`, `Start Cooking`, `Mark Ready`, `Handover & Complete`) capturing real prep duration timestamps.
+- **Food Safety Confirmation Gate (Food Rescue):** Cancelled prepared meals enter `PENDING_SAFETY_CHECK` so authorized staff can verify food hygiene/temperature before publishing deals to student peers.
 - **Food Rescue Resale Badges:** Cancelled orders that get claimed by another student dynamically update on the kitchen display with a **RESCUE ORDER** tag and the new buyer's pickup details.
 - **AI Daily Prep Guide:** Pre-preparation portion forecasting for each dish to minimize student waiting queues during peak intervals.
 - **Quick Stock & Availability Toggle:** 1-click counter toggle to adjust item stock and immediately prevent student over-ordering.
@@ -64,15 +65,15 @@ MealPe leverages open-source **NVIDIA models** and **Nebius AI Studio** infrastr
 
 ## 🛠️ Technology Stack
 
-- **Backend:** Python 3.9+, Flask 3.0.3, Flask-SocketIO (Modular Blueprints: `auth`, `student`, `admin`, `staff`, `api`)
+- **Backend:** Python 3.9+, Flask 3.0+ (Modular Blueprints: `auth`, `student`, `admin`, `staff`, `api`) with role-based API protection and atomic DB transactions (`db_transaction`)
 - **Database Layer:** Universal DB abstraction supporting:
   - **PostgreSQL 14–18+** with **pgAdmin 4** (`psycopg2-binary`)
   - **MySQL 8.0+** (`pymysql` / `mysql-connector-python`)
   - **SQLite 3.37+** (Zero-configuration local auto-fallback)
-- **Real-Time Communication:** WebSockets / Socket.IO + Polling Fallback for live food rescue popups and kitchen status sync.
-- **Security:** `bcrypt` password hashing, parameterized SQL execution, secure HTTP session cookies, RBAC guards.
-- **Machine Learning & Data Science:** `scikit-learn` (Random Forest Regressor & Classifier), `pandas`, `numpy`, `scipy`.
-- **Natural Language Processing:** Rule-augmented aspect extractor & sentiment polarity analyzer.
+- **Real-Time Communication:** REST Polling Endpoints (`/api/kitchen/live-orders`, `/api/rescue/active-offers`, `/api/notifications/unread-count`) for live food rescue popups and kitchen status sync.
+- **Security:** `bcrypt` password hashing, parameterized SQL execution, secure HTTP session cookies, RBAC route & API guards.
+- **Machine Learning & Data Science:** `scikit-learn` (`RandomForest`, `GradientBoosting`, `HistGradientBoosting`, `TruncatedSVD`, `LogisticRegression`, `LinearSVC`), `shap`, `pandas`, `numpy`, `scipy`.
+- **Natural Language Processing:** Negation-tagged word + character n-gram TF-IDF fused with `LexiconSignalTransformer` & fuzzy spelling normalization.
 - **Document Generation:** `reportlab` algorithmic PDF invoice and report engine.
 - **Frontend:** HTML5, CSS3, JavaScript (ES6+), Bootstrap 5.3, FontAwesome 6, Chart.js 4.4, Animate.css.
 
@@ -98,8 +99,8 @@ MealPe leverages open-source **NVIDIA models** and **Nebius AI Studio** infrastr
 
 ```
 smart_canteen/
-├── app.py                      # Application factory, SocketIO integration & entry point
-├── config.py                   # Central configuration (PostgreSQL, MySQL, SQLite, secret keys)
+├── app.py                      # Application factory & entry point
+├── config.py                   # Central configuration (PostgreSQL, MySQL, SQLite, business rules)
 ├── requirements.txt            # Python package dependencies
 ├── init_db.py                  # Database initializer and ML model training script
 ├── test_app.py                 # Automated unit & integration testing suite (15 test modules)
@@ -119,21 +120,33 @@ smart_canteen/
 │   └── smart_canteen.db        # High-performance zero-config local SQLite database
 │
 ├── ai/
-│   ├── recommendation.py       # Contextual hybrid food recommender engine
-│   ├── demand_prediction.py    # RandomForest daily demand forecaster with explainability
-│   ├── crowd_prediction.py     # 30-min interval crowd density classifier
-│   ├── waste_prediction.py     # Food waste risk estimator and shelf-life analyzer
-│   ├── feedback_analysis.py    # NLP sentiment & multi-aspect topic parser
+│   ├── model_registry.py       # Versioned model artifact & empirical metrics registry (saved_models/registry.json)
+│   ├── recommendation.py       # Hybrid TF-IDF + SVD Collaborative Filtering recommender + offline @K eval
+│   ├── demand_prediction.py    # Time-series-aware demand forecaster with SHAP & kitchen prep recommendations
+│   ├── crowd_prediction.py     # Probabilistic 30-min crowd classifier + Z-score surge & peak warnings
+│   ├── prep_time_prediction.py # GradientBoosting kitchen prep-time & queue congestion estimator
+│   ├── rescue_optimizer.py     # Predictive Food Rescue timing, claim probability & surplus optimization
+│   ├── waste_prediction.py     # BOM-linked spoilage risk & actual rescue recovery analyzer
+│   ├── feedback_analysis.py    # Negation-tagged word+char TF-IDF + Lexicon ABSA classifier
 │   ├── chatbot.py              # Context-aware conversational AI assistant
-│   └── synthetic_data.py       # Realistic multi-week order history generator
+│   ├── train_and_evaluate.py   # Reproducible baseline-vs-improved evaluation pipeline
+│   ├── datasets/               # Labelled ABSA evaluation benchmark dataset
+│   └── synthetic_data.py       # Realistic multi-week order history bootstrap generator
+│
+├── reports/
+│   ├── model_evaluation_report.md   # Empirical baseline vs improved benchmark comparison
+│   └── model_evaluation_report.json # Machine-readable evaluation artifacts
+│
+├── tests/
+│   └── test_advanced_ai.py     # Isolated temp-DB test suite covering upgraded ML, BOM, safety & RBAC
 │
 ├── services/
-│   ├── order_service.py        # Order placement, smart prep-time, 80% refund / 20% cancellation fee
-│   ├── rescue_service.py       # Food rescue offers, 10% resale pricing, atomic claim & verification
+│   ├── order_service.py        # Transactional order placement, AI prep-time, 80% refund / 20% cancellation fee
+│   ├── rescue_service.py       # Staff-safety-gated Food Rescue workflow, 10% resale, duplicate-claim guard
 │   ├── seat_service.py         # 2D table floor plan allocator, conflict prevention & cancellation
-│   ├── inventory_service.py    # Stock tracking, reorder threshold alerts, wastage logging
+│   ├── inventory_service.py    # BOM consumption, demand-driven reorder points & lead-time forecasting
 │   ├── pdf_service.py          # ReportLab PDF invoice and audit report builder
-│   └── notification_service.py # Real-time Socket.IO and in-app notification dispatcher
+│   └── notification_service.py # Bulk & individual in-app notification dispatcher
 │
 ├── routes/
 │   ├── auth_routes.py          # Clean role-tabbed login, registration, logout, profile
