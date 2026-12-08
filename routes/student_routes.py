@@ -106,7 +106,7 @@ def menu():
     if max_price is not None and max_price <= 0:
         max_price = None
 
-    query = "SELECT * FROM food_items WHERE is_available = 1 AND stock_quantity > 0"
+    query = "SELECT * FROM food_items WHERE is_available = 1 AND stock_quantity > 0 AND COALESCE(is_archived, 0) = 0"
     params = []
 
     if category_id and category_id > 0:
@@ -176,6 +176,10 @@ def checkout():
         coupon_code = request.form.get("coupon_code", "").strip().upper()[:30]
         special_instructions = request.form.get("special_instructions", "").strip()[:500]
         idempotency_key = request.form.get("idempotency_key", "").strip()[:80] or None
+        seat_booking_id = request.form.get("seat_booking_id", type=int)
+        advance_slot_label = (request.form.get("advance_slot_label") or "").strip()[:30] or None
+        is_advance_order = bool(request.form.get("is_advance_order") == "1" or advance_slot_label)
+        simulate_fail = request.form.get("simulate_payment_failure") == "1"
 
         try:
             cart_items = json.loads(cart_data_raw)
@@ -187,6 +191,22 @@ def checkout():
             flash("Your cart is empty. Please add delicious items first!", "warning")
             return redirect(url_for("student.menu"))
 
+        if simulate_fail:
+            try:
+                fail_res = order_service.record_failed_order_attempt(
+                    student_id=session["user_id"],
+                    cart_items=cart_items,
+                    payment_method=payment_method,
+                    failure_reason="Simulated payment gateway failure / declined transaction",
+                    coupon_code=coupon_code if coupon_code else None,
+                    special_instructions=special_instructions if special_instructions else None,
+                    idempotency_key=idempotency_key,
+                )
+                flash(f"Payment failed for attempt #{fail_res['order_number']}. No balance or stock was deducted.", "danger")
+            except Exception as fe:
+                flash(str(fe), "danger")
+            return redirect(url_for("student.cart"))
+
         try:
             res = order_service.place_order(
                 student_id=session["user_id"],
@@ -195,6 +215,9 @@ def checkout():
                 coupon_code=coupon_code if coupon_code else None,
                 special_instructions=special_instructions if special_instructions else None,
                 idempotency_key=idempotency_key,
+                is_advance_order=is_advance_order,
+                advance_slot_label=advance_slot_label,
+                seat_booking_id=seat_booking_id,
             )
             if payment_method.strip().lower() == "wallet":
                 u_now = query_db("SELECT wallet_balance FROM users WHERE id = %s", (session["user_id"],), one=True)
@@ -207,8 +230,20 @@ def checkout():
             flash(str(e), "danger")
             return redirect(url_for("student.cart"))
 
+    upcoming_bookings = query_db("""
+        SELECT b.id, b.booking_code, b.booking_date, b.time_slot, t.table_number
+        FROM seat_bookings b
+        JOIN seat_tables t ON b.table_id = t.id
+        WHERE b.student_id = %s AND b.booking_date >= CURDATE() AND b.status = 'CONFIRMED'
+        ORDER BY b.booking_date ASC, b.time_slot ASC
+    """, (session["user_id"],)) or []
     checkout_idem_key = f"chk-{session['user_id']}-{secrets.token_urlsafe(12)}"
-    return render_template("student/checkout.html", user=user, checkout_idem_key=checkout_idem_key)
+    return render_template(
+        "student/checkout.html",
+        user=user,
+        checkout_idem_key=checkout_idem_key,
+        upcoming_bookings=upcoming_bookings,
+    )
 
 
 @student_bp.route("/order-track/<int:order_id>")
@@ -450,10 +485,12 @@ def insights():
 @student_bp.route("/feedback", methods=["GET", "POST"])
 @login_required
 def feedback():
+    from database.db import ensure_user_pseudo_id
     user_id = session["user_id"]
 
     if request.method == "POST":
         order_id = request.form.get("order_id", type=int)
+        food_id = request.form.get("food_id", type=int)
         rating = request.form.get("rating", type=int, default=5)
         comment = request.form.get("comment", "").strip()[:1500]
 
@@ -465,28 +502,46 @@ def feedback():
             flash("Rating must be between 1 and 5 stars.", "danger")
             return redirect(url_for("student.feedback"))
 
+        is_verified = 0
         if order_id is not None:
             owned_order = query_db(
-                "SELECT id, student_id FROM orders WHERE id = %s",
+                "SELECT id, student_id, order_status FROM orders WHERE id = %s",
                 (order_id,),
                 one=True,
             )
             if not owned_order or int(owned_order["student_id"]) != int(user_id):
                 flash("Selected order does not belong to your account.", "danger")
                 return redirect(url_for("student.feedback"))
+            is_verified = 1 if owned_order.get("order_status") == "COMPLETED" else 0
+            if food_id is None:
+                first_item = query_db("SELECT food_id FROM order_items WHERE order_id = %s ORDER BY id ASC LIMIT 1", (order_id,), one=True)
+                if first_item:
+                    food_id = int(first_item["food_id"])
+
+        if food_id is not None:
+            valid_food = query_db("SELECT id FROM food_items WHERE id = %s", (food_id,), one=True)
+            if not valid_food:
+                food_id = None
 
         nlp_res = feedback_analyzer.analyze_detailed(comment, rating)
         aspect = nlp_res["primary_aspect"]
         sentiment = nlp_res["sentiment"]
+        signal_quality = "LOW_SIGNAL" if nlp_res.get("is_low_signal_or_ambiguous") else "VALID"
         aspects_json = json.dumps({
             "aspects": nlp_res.get("aspects_detected") or [aspect],
             "aspect_sentiments": nlp_res.get("aspect_sentiments") or {aspect: sentiment},
         })
+        pseudo_uid = ensure_user_pseudo_id(user_id)
 
         execute_db("""
-            INSERT INTO feedback (student_id, order_id, rating, aspect, aspects_detected_json, sentiment, comment, created_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, NOW())
-        """, (user_id, order_id if order_id else None, rating, aspect, aspects_json, sentiment, comment))
+            INSERT INTO feedback
+            (student_id, pseudo_user_id, order_id, food_id, rating, aspect, aspects_detected_json, sentiment, comment, is_verified_purchase, signal_quality, data_origin, created_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'PRODUCTION', NOW())
+        """, (
+            user_id, pseudo_uid, order_id if order_id else None, food_id,
+            rating, aspect, aspects_json, sentiment, comment,
+            is_verified, signal_quality,
+        ))
 
         inference_cache.invalidate("feedback:")
         detected_str = ", ".join(nlp_res["aspects_detected"])
@@ -494,12 +549,18 @@ def feedback():
         return redirect(url_for("student.feedback"))
 
     recent_orders = query_db("""
-        SELECT id, order_number, created_at FROM orders
-        WHERE student_id = %s ORDER BY created_at DESC LIMIT 5
+        SELECT id, order_number, order_status, created_at FROM orders
+        WHERE student_id = %s ORDER BY created_at DESC LIMIT 8
     """, (user_id,)) or []
+
+    menu_dishes = query_db("SELECT id, name FROM food_items WHERE COALESCE(is_archived, 0) = 0 ORDER BY name ASC") or []
 
     my_feedbacks = query_db("""
-        SELECT * FROM feedback WHERE student_id = %s ORDER BY created_at DESC
+        SELECT fb.*, f.name AS food_name
+        FROM feedback fb
+        LEFT JOIN food_items f ON fb.food_id = f.id
+        WHERE fb.student_id = %s
+        ORDER BY fb.created_at DESC
     """, (user_id,)) or []
 
-    return render_template("student/feedback.html", recent_orders=recent_orders, my_feedbacks=my_feedbacks)
+    return render_template("student/feedback.html", recent_orders=recent_orders, menu_dishes=menu_dishes, my_feedbacks=my_feedbacks)

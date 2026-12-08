@@ -19,15 +19,27 @@
         </div>
 
         <form action="{{ url_for('student.feedback') }}" method="POST">
-          
-          <!-- Optional Order Link -->
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+          <!-- Optional Order & Dish Link -->
           {% if recent_orders %}
             <div class="mb-3">
               <label class="form-label fw-semibold small text-muted">Select Order (Optional)</label>
               <select name="order_id" class="form-select bg-light">
                 <option value="">General Canteen Feedback</option>
                 {% for o in recent_orders %}
-                  <option value="{{ o.id }}">Order #{{ o.order_number }} ({{ o.created_at }})</option>
+                  <option value="{{ o.id }}">Order #{{ o.order_number }} ({{ o.order_status }} • {{ o.created_at }})</option>
+                {% endfor %}
+              </select>
+            </div>
+          {% endif %}
+          {% if menu_dishes %}
+            <div class="mb-3">
+              <label class="form-label fw-semibold small text-muted">Specific Dish Reviewed (Optional)</label>
+              <select name="food_id" class="form-select bg-light">
+                <option value="">Auto-link from Order or General</option>
+                {% for d in menu_dishes %}
+                  <option value="{{ d.id }}">{{ d.name }}</option>
                 {% endfor %}
               </select>
             </div>

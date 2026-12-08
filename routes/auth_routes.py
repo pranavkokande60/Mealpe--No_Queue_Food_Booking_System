@@ -128,10 +128,11 @@ def register():
             return render_template("auth/register.html"), 409
 
         pw_hash = hash_password(password)
+        pseudo_user_id = f"USR-{secrets.token_hex(8).upper()}"
         execute_db("""
-            INSERT INTO users (name, email, phone, student_id, password_hash, role, wallet_balance, dietary_pref, created_at)
-            VALUES (%s, %s, %s, %s, %s, 'student', 500.00, %s, NOW())
-        """, (name, email, phone, student_id if student_id else None, pw_hash, dietary_pref))
+            INSERT INTO users (name, email, phone, student_id, password_hash, role, wallet_balance, dietary_pref, pseudo_user_id, created_at)
+            VALUES (%s, %s, %s, %s, %s, 'student', 500.00, %s, %s, NOW())
+        """, (name, email, phone, student_id if student_id else None, pw_hash, dietary_pref, pseudo_user_id))
 
         session["_csrf_token"] = secrets.token_urlsafe(32)
         log_event(logging.INFO, "auth_register_success", email=email, student_id=student_id or None)

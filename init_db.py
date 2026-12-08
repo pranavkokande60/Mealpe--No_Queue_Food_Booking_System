@@ -6,6 +6,7 @@ BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
+import argparse
 import datetime
 import sqlite3
 from config import Config
@@ -231,8 +232,8 @@ def setup_sqlite_tables(conn):
     conn.commit()
     cur.close()
 
-def init_database():
-    """Initializes and seeds the database with all initial data and ML history"""
+def init_database(include_demo_synthetic: bool = False):
+    """Initializes catalog/infrastructure schema cleanly without injecting fake orders unless explicitly requested."""
     print("=" * 70)
     print("[*] SMART CANTEEN INITIALIZER: Setting up Database & Training AI Models")
     print("=" * 70)
@@ -330,38 +331,40 @@ def init_database():
                 ON DUPLICATE KEY UPDATE code=VALUES(code)
             """, (c["code"], c["discount_percent"], c["discount_amount"], c["min_order_amount"], c["max_discount"], c["expiry_date"]))
 
-        # 7. Seed Synthetic Orders for AI Engine
-        order_count = query_db("SELECT COUNT(id) as cnt FROM orders", one=True)
-        if not order_count or order_count['cnt'] < 50:
-            print("[*] Generating 500+ realistic synthetic historical orders for Machine Learning training...")
-            synth_orders = generate_synthetic_orders(num_orders=500)
-            for o in synth_orders:
-                oid = execute_db("""
-                    INSERT INTO orders (order_number, student_id, total_amount, discount_amount, tax_amount, final_amount, payment_method, payment_status, order_status, estimated_prep_time, pickup_time, special_instructions, created_at, updated_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                """, (
-                    o["order_number"], o["student_id"], o["total_amount"], o["discount_amount"],
-                    o["tax_amount"], o["final_amount"], o["payment_method"], o["payment_status"],
-                    o["order_status"], o["estimated_prep_time"], str(o["pickup_time"]),
-                    o["special_instructions"], o["created_at"], o["updated_at"]
-                ))
-                for item in o["items"]:
+        # 7. Synthetic historical seeding is strictly opt-in (--include-demo-synthetic) so production collects real orders only
+        if include_demo_synthetic:
+            order_count = query_db("SELECT COUNT(id) as cnt FROM orders", one=True)
+            if not order_count or order_count['cnt'] < 50:
+                print("[*] Generating opt-in synthetic orders tagged data_origin='SYNTHETIC' (excluded from real dataset)...")
+                synth_orders = generate_synthetic_orders(num_orders=500)
+                for o in synth_orders:
+                    oid = execute_db("""
+                        INSERT INTO orders (order_number, student_id, total_amount, discount_amount, tax_amount, final_amount, payment_method, payment_status, order_status, estimated_prep_time, pickup_time, scheduled_pickup_at, special_instructions, data_origin, is_genuine_order, dataset_eligible, created_at, updated_at)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'SYNTHETIC', 0, 0, %s, %s)
+                    """, (
+                        o["order_number"], o["student_id"], o["total_amount"], o["discount_amount"],
+                        o["tax_amount"], o["final_amount"], o["payment_method"], o["payment_status"],
+                        o["order_status"], o["estimated_prep_time"], str(o["pickup_time"]), str(o["pickup_time"]),
+                        o["special_instructions"], o["created_at"], o["updated_at"]
+                    ))
+                    for item in o["items"]:
+                        execute_db("""
+                            INSERT INTO order_items (order_id, food_id, quantity, unit_price, subtotal)
+                            VALUES (%s, %s, %s, %s, %s)
+                        """, (oid, item["food_id"], item["quantity"], item["unit_price"], item["subtotal"]))
+
+            fb_count = query_db("SELECT COUNT(id) as cnt FROM feedback", one=True)
+            if not fb_count or fb_count['cnt'] < 10:
+                print("[*] Seeding opt-in demo feedback tagged data_origin='SYNTHETIC'...")
+                for text, rating, aspect, sentiment in FEEDBACK_TEMPLATES:
                     execute_db("""
-                        INSERT INTO order_items (order_id, food_id, quantity, unit_price, subtotal)
-                        VALUES (%s, %s, %s, %s, %s)
-                    """, (oid, item["food_id"], item["quantity"], item["unit_price"], item["subtotal"]))
+                        INSERT INTO feedback (student_id, order_id, rating, aspect, sentiment, comment, data_origin, created_at)
+                        VALUES (%s, NULL, %s, %s, %s, %s, 'SYNTHETIC', NOW())
+                    """, (6, rating, aspect, sentiment, text))
+        else:
+            print("[*] Production data mode: skipped synthetic order/feedback generation (use --include-demo-synthetic for offline demos).")
 
-        # 8. Seed Feedback
-        fb_count = query_db("SELECT COUNT(id) as cnt FROM feedback", one=True)
-        if not fb_count or fb_count['cnt'] < 10:
-            print("[*] Seeding student feedback dataset...")
-            for text, rating, aspect, sentiment in FEEDBACK_TEMPLATES:
-                execute_db("""
-                    INSERT INTO feedback (student_id, order_id, rating, aspect, sentiment, comment, created_at)
-                    VALUES (%s, NULL, %s, %s, %s, %s, NOW())
-                """, (6, rating, aspect, sentiment, text))
-
-        # 9. Train and serialize ML models
+        # 8. Train and serialize ML models
         print("[*] Training AI Models (Demand Forecaster & Crowd Classifier)...")
         from ai.demand_prediction import demand_predictor
         from ai.crowd_prediction import crowd_predictor
@@ -381,4 +384,11 @@ def init_database():
         print("=" * 70)
 
 if __name__ == '__main__':
-    init_database()
+    parser = argparse.ArgumentParser(description="Initialize Smart Canteen database")
+    parser.add_argument(
+        "--include-demo-synthetic",
+        action="store_true",
+        help="Explicitly insert tagged synthetic demo orders/feedback (never used in real-world dataset counts).",
+    )
+    cli_args = parser.parse_args()
+    init_database(include_demo_synthetic=cli_args.include_demo_synthetic)

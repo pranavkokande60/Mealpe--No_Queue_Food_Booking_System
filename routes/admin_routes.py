@@ -18,6 +18,7 @@ from ai.model_registry import model_registry
 from ai.mlops_monitor import mlops_monitor, inference_cache
 from ai.decision_support import decision_support
 from services.inventory_service import inventory_service
+from services.dataset_service import dataset_service
 from services.pdf_service import pdf_service
 from utils.logger import log_event
 from utils.security import sanitize_image_url, sanitize_csv_cell
@@ -357,9 +358,17 @@ def menu_manage():
                 flash("Item availability updated.", "info")
             elif action == "delete_food":
                 food_id = int(request.form.get("food_id"))
-                execute_db("DELETE FROM food_items WHERE id = %s", (food_id,))
+                has_orders = query_db("SELECT 1 AS hit FROM order_items WHERE food_id = %s LIMIT 1", (food_id,), one=True)
+                if has_orders:
+                    execute_db(
+                        "UPDATE food_items SET is_archived = 1, is_available = 0, stock_quantity = 0 WHERE id = %s",
+                        (food_id,),
+                    )
+                    flash("Food item archived (preserved in historical order records).", "info")
+                else:
+                    execute_db("DELETE FROM food_items WHERE id = %s", (food_id,))
+                    flash("Food item deleted from catalog.", "warning")
                 inference_cache.invalidate("rec:")
-                flash("Food item deleted from catalog.", "warning")
             else:
                 raise ValueError("Unsupported menu management action.")
         except (TypeError, ValueError) as ve:
@@ -393,7 +402,7 @@ def inventory_manage():
                 notes = request.form.get("notes", "").strip()[:300]
                 cost_raw = request.form.get("cost_per_unit")
                 cost_val = float(cost_raw) if cost_raw and float(cost_raw) > 0 else None
-                inventory_service.restock_item(item_id, qty, cost_per_unit=cost_val, notes=notes)
+                inventory_service.restock_item(item_id, qty, cost_per_unit=cost_val, notes=notes, actor_user_id=session["user_id"])
                 flash("Inventory restocked successfully (manual confirmation recorded).", "success")
 
             elif action == "log_waste":
@@ -405,7 +414,7 @@ def inventory_manage():
                 if waste_type not in inventory_service.VALID_WASTE_TYPES:
                     waste_type = "WASTED"
                 notes = request.form.get("notes", "").strip()[:300]
-                inventory_service.log_usage_or_waste(item_id, waste_type, qty, notes=notes)
+                inventory_service.log_usage_or_waste(item_id, waste_type, qty, notes=notes, actor_user_id=session["user_id"])
                 flash(f"{waste_type.title()} inventory adjustment logged and stock updated.", "warning")
 
             elif action == "add_item":
@@ -585,3 +594,54 @@ def reports():
         )
 
     return render_template("admin/reports.html")
+
+
+@admin_bp.route("/dataset-analytics")
+@role_required(["admin"])
+def dataset_analytics():
+    """Displays real-world >=1,000 genuine completed order collection progress, missingness & provenance."""
+    analytics = dataset_service.get_analytics_summary()
+    return render_template("admin/dataset_analytics.html", analytics=analytics)
+
+
+@admin_bp.route("/dataset-export")
+@role_required(["admin"])
+def dataset_export():
+    """Exports PII-free anonymized research dataset bundle (ZIP or single-table CSV) with manifest."""
+    fmt = (request.args.get("format") or "zip").strip().lower()
+    dataset_key = (request.args.get("dataset") or "").strip()
+    include_legacy = request.args.get("include_legacy", "0").strip() == "1"
+
+    try:
+        if dataset_key:
+            csv_text, fname = dataset_service.export_single_csv(dataset_key, include_legacy=include_legacy)
+            safe_csv = secure_filename(fname) or "mealpe_dataset.csv"
+            return Response(
+                csv_text,
+                mimetype="text/csv",
+                headers={
+                    "Content-Disposition": f"attachment; filename={safe_csv}",
+                    "Cache-Control": "no-store, no-cache, must-revalidate, private",
+                    "X-Content-Type-Options": "nosniff",
+                },
+            )
+        if fmt != "zip":
+            flash("Invalid dataset export format.", "danger")
+            return redirect(url_for("admin.dataset_analytics"))
+
+        zip_buf = dataset_service.export_anonymized_bundle_zip(include_legacy=include_legacy)
+        suffix = "with_legacy" if include_legacy else "genuine_only"
+        safe_zip = secure_filename(f"MealPe_Research_Dataset_{suffix}_{datetime.date.today()}.zip")
+        resp = send_file(
+            zip_buf,
+            mimetype="application/zip",
+            as_attachment=True,
+            download_name=safe_zip,
+        )
+        resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        log_event(logging.INFO, "admin_dataset_exported", admin_id=session["user_id"], include_legacy=include_legacy)
+        return resp
+    except ValueError as ve:
+        flash(str(ve), "danger")
+        return redirect(url_for("admin.dataset_analytics"))

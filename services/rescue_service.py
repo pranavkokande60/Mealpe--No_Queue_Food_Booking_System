@@ -4,7 +4,7 @@ import threading
 import uuid
 from typing import List, Dict, Any, Optional
 from flask import g
-from database.db import query_db, execute_db, db_transaction
+from database.db import query_db, execute_db, db_transaction, ensure_user_pseudo_id
 from services.notification_service import notification_service
 from config import Config
 from utils.logger import get_logger
@@ -40,7 +40,8 @@ class RescueService:
         """Marks any non-claimed offers whose freshness deadline has passed as EXPIRED."""
         execute_db("""
             UPDATE food_rescue_offers
-            SET offer_status = 'EXPIRED'
+            SET offer_status = 'EXPIRED',
+                expired_at = COALESCE(expired_at, expires_at, NOW())
             WHERE offer_status IN ('AVAILABLE', 'PENDING_SAFETY_CHECK')
               AND expires_at < NOW()
         """)
@@ -63,17 +64,22 @@ class RescueService:
             return []
 
         items = query_db("""
-            SELECT oi.*, f.name as food_name, f.price as catalog_price, f.image_url, f.is_veg
+            SELECT oi.*, f.name as food_name, f.price as catalog_price, f.image_url, f.is_veg,
+                   COALESCE(c.name, oi.category_name_snapshot, 'Uncategorized') AS category_name
             FROM order_items oi
             JOIN food_items f ON oi.food_id = f.id
+            LEFT JOIN food_categories c ON f.category_id = c.id
             WHERE oi.order_id = %s
         """, (order_id,)) or []
 
         created_offers: List[Dict[str, Any]] = []
         now = datetime.datetime.now()
+        origin = str(order.get("data_origin") or "PRODUCTION").strip().upper()
 
         for item in items:
             fid = int(item["food_id"])
+            cat_name = item.get("category_name") or "Uncategorized"
+            portion_wt = self.CATEGORY_PORTION_WEIGHT_KG.get(cat_name, self.AVG_MEAL_WEIGHT_KG)
             timing = rescue_optimizer.evaluate_rescue_offer_timing(fid, now=now)
             rec_window = int(timing.get("recommended_window_minutes", self.DEFAULT_EXPIRY_MINUTES))
             pred_prob = float(timing.get("predicted_claim_prob", 0.70))
@@ -94,8 +100,10 @@ class RescueService:
                 INSERT INTO food_rescue_offers
                 (original_order_id, original_student_id, food_id, food_name, quantity_available, quantity_claimed,
                  original_price, rescue_price, discount_percent, offer_status, collection_point, expires_at,
-                 safety_verified, predicted_claim_prob, recommended_window_minutes, strategy_variant, created_at)
-                VALUES (%s, %s, %s, %s, %s, 0, %s, %s, %s, %s, 'College Canteen Central Counter', %s, %s, %s, %s, %s, NOW())
+                 safety_verified, predicted_claim_prob, recommended_window_minutes, strategy_variant,
+                 source_type, food_category_name, portion_weight_kg, data_origin, created_at)
+                VALUES (%s, %s, %s, %s, %s, 0, %s, %s, %s, %s, 'College Canteen Central Counter', %s, %s, %s, %s, %s,
+                        'CANCELLED_PREP', %s, %s, %s, NOW())
             """, (
                 order_id,
                 original_student_id,
@@ -111,6 +119,9 @@ class RescueService:
                 pred_prob,
                 rec_window,
                 strategy_variant,
+                cat_name,
+                portion_wt,
+                origin,
             ))
 
             offer_record = {
@@ -261,13 +272,21 @@ class RescueService:
         if quantity < 1:
             raise ValueError("Surplus quantity must be at least 1.")
 
-        food = query_db("SELECT * FROM food_items WHERE id = %s", (food_id,), one=True)
+        food = query_db("""
+            SELECT f.*, COALESCE(c.name, 'Uncategorized') AS category_name
+            FROM food_items f
+            LEFT JOIN food_categories c ON f.category_id = c.id
+            WHERE f.id = %s
+        """, (food_id,), one=True)
         if not food:
             raise ValueError("Food item not found.")
 
-        if int(food.get("stock_quantity") or 0) < quantity:
+        before_stock = int(food.get("stock_quantity") or 0)
+        if before_stock < quantity:
             raise ValueError(f"Insufficient stock to publish {quantity} surplus units for {food['name']}.")
 
+        cat_name = food.get("category_name") or "Uncategorized"
+        portion_wt = self.CATEGORY_PORTION_WEIGHT_KG.get(cat_name, self.AVG_MEAL_WEIGHT_KG)
         now = datetime.datetime.now()
         timing = rescue_optimizer.evaluate_rescue_offer_timing(int(food_id), now=now)
         rec_window = int(timing.get("recommended_window_minutes", self.DEFAULT_EXPIRY_MINUTES))
@@ -294,9 +313,10 @@ class RescueService:
                 (original_order_id, original_student_id, food_id, food_name, quantity_available, quantity_claimed,
                  original_price, rescue_price, discount_percent, offer_status, collection_point, expires_at,
                  safety_verified, safety_verified_by, safety_verified_at, safety_notes,
-                 predicted_claim_prob, recommended_window_minutes, strategy_variant, created_at)
+                 predicted_claim_prob, recommended_window_minutes, strategy_variant,
+                 source_type, food_category_name, portion_weight_kg, data_origin, created_at)
                 VALUES (NULL, %s, %s, %s, %s, 0, %s, %s, %s, 'AVAILABLE', 'College Canteen Central Counter', %s,
-                        1, %s, NOW(), %s, %s, %s, %s, NOW())
+                        1, %s, NOW(), %s, %s, %s, %s, 'PROACTIVE_SURPLUS', %s, %s, 'PRODUCTION', NOW())
             """, (
                 staff_user_id,
                 food_id,
@@ -311,6 +331,22 @@ class RescueService:
                 pred_prob,
                 rec_window,
                 strategy_variant,
+                cat_name,
+                portion_wt,
+            ))
+
+            execute_db("""
+                INSERT INTO menu_stock_transactions
+                (food_id, transaction_type, qty_delta, stock_before, stock_after, actor_user_id, reference_key, notes, created_at)
+                VALUES (%s, 'PROACTIVE_RESCUE', %s, %s, %s, %s, %s, %s, NOW())
+            """, (
+                food_id,
+                -int(quantity),
+                before_stock,
+                max(0, before_stock - int(quantity)),
+                staff_user_id,
+                f"RESCUE_OFFER:{offer_id}",
+                f"Reserved {quantity}x surplus units for Food Rescue #{offer_id}",
             ))
 
         self._broadcast_offers_to_peers(
@@ -410,16 +446,24 @@ class RescueService:
         buyer_student_id: int,
         quantity: int = 1,
         payment_method: str = "wallet",
+        idempotency_key: Optional[str] = None,
+        data_origin: str = "PRODUCTION",
     ) -> Dict[str, Any]:
         """
         Concurrency-safe, transactional atomic purchase of a staff-verified Food Rescue offer.
-        Prevents unverified purchases, self-buy loops, and duplicate claims by the same student.
+        Prevents unverified purchases, self-buy loops, and duplicate claims by the same student,
+        and logs an itemized food_rescue_claims audit record.
         """
         if int(quantity) < 1 or int(quantity) > 20:
             raise ValueError("Quantity must be between 1 and 20.")
         payment_method_clean = str(payment_method or "wallet").strip().lower()
         if payment_method_clean not in ("wallet", "upi", "card", "cash_on_pickup", "cash"):
             raise ValueError("Unsupported payment method selected.")
+        clean_idem = str(idempotency_key).strip()[:80] if idempotency_key else None
+        origin = str(data_origin or "PRODUCTION").strip().upper()
+        if origin not in ("PRODUCTION", "DEMO_TEST", "SYNTHETIC", "TEST"):
+            origin = "PRODUCTION"
+        is_genuine = 1 if origin == "PRODUCTION" else 0
 
         self._sync_expired_offers()
 
@@ -433,7 +477,10 @@ class RescueService:
                     else datetime.datetime.strptime(str(pre_offer["expires_at"]).split(".")[0], "%Y-%m-%d %H:%M:%S")
                 )
                 if datetime.datetime.now() > exp_dt:
-                    execute_db("UPDATE food_rescue_offers SET offer_status = 'EXPIRED' WHERE id = %s", (offer_id,))
+                    execute_db(
+                        "UPDATE food_rescue_offers SET offer_status = 'EXPIRED', expired_at = COALESCE(expired_at, NOW()) WHERE id = %s",
+                        (offer_id,),
+                    )
                     raise ValueError("This food rescue offer has expired.")
             except ValueError:
                 raise
@@ -441,12 +488,33 @@ class RescueService:
                 pass
 
         with self._claim_lock, db_transaction():
+            if clean_idem:
+                existing = query_db(
+                    "SELECT id, order_number, final_amount, collection_pin, student_id FROM orders WHERE idempotency_key = %s",
+                    (clean_idem,),
+                    one=True,
+                )
+                if existing:
+                    u_bal = query_db("SELECT wallet_balance FROM users WHERE id = %s", (buyer_student_id,), one=True)
+                    return {
+                        "success": True,
+                        "order_id": existing["id"],
+                        "order_number": existing["order_number"],
+                        "quantity": quantity,
+                        "total_amount": float(existing["final_amount"]),
+                        "collection_pin": existing.get("collection_pin"),
+                        "new_wallet_balance": float((u_bal or {}).get("wallet_balance") or 0.0),
+                        "duplicate_prevented": True,
+                    }
+
             backend = getattr(g, "db_backend", "sqlite")
             for_update = " FOR UPDATE" if backend in ("postgres", "mysql") else ""
             offer = query_db(f"""
-                SELECT ro.*, f.name as food_name, f.image_url, f.is_veg
+                SELECT ro.*, f.name as food_name, f.image_url, f.is_veg, f.category_id,
+                       COALESCE(fc.name, ro.food_category_name, 'Uncategorized') AS resolved_category
                 FROM food_rescue_offers ro
                 JOIN food_items f ON ro.food_id = f.id
+                LEFT JOIN food_categories fc ON f.category_id = fc.id
                 WHERE ro.id = %s{for_update}
             """, (offer_id,), one=True)
 
@@ -474,7 +542,10 @@ class RescueService:
             try:
                 exp_dt = offer["expires_at"] if hasattr(offer["expires_at"], "strftime") else datetime.datetime.strptime(exp_str.split(".")[0], "%Y-%m-%d %H:%M:%S")
                 if now > exp_dt:
-                    execute_db("UPDATE food_rescue_offers SET offer_status = 'EXPIRED' WHERE id = %s", (offer_id,))
+                    execute_db(
+                        "UPDATE food_rescue_offers SET offer_status = 'EXPIRED', expired_at = COALESCE(expired_at, NOW()) WHERE id = %s",
+                        (offer_id,),
+                    )
                     raise ValueError("This food rescue offer has expired.")
             except ValueError:
                 raise
@@ -484,6 +555,7 @@ class RescueService:
             buyer = query_db(f"SELECT * FROM users WHERE id = %s{for_update}", (buyer_student_id,), one=True)
             if not buyer:
                 raise ValueError("Buyer student account not found.")
+            buyer_pseudo = buyer.get("pseudo_user_id") or ensure_user_pseudo_id(buyer_student_id)
 
             unit_price = float(offer["rescue_price"])
             total_amount = round(unit_price * quantity, 2)
@@ -513,27 +585,43 @@ class RescueService:
                 raise ValueError("This rescue meal was just claimed by another student.")
 
             order_num = f"RESCUE-{now.strftime('%m%d')}-{secrets.token_hex(2).upper()}"
+            order_uuid = str(uuid.uuid4())
             collection_pin = f"{secrets.randbelow(9000) + 1000}"
             tx_ref = f"TXN-RESCUE-{uuid.uuid4().hex[:10].upper()}"
             pickup_time_str = (now + datetime.timedelta(minutes=15)).strftime("%Y-%m-%d %H:%M:%S")
+            is_cash = payment_method_clean in ("cash_on_pickup", "cash")
+            pay_stat = "PENDING" if is_cash else "PAID"
+            cat_name = offer.get("resolved_category") or "Uncategorized"
+            unit_wt = float(offer.get("portion_weight_kg") or self.CATEGORY_PORTION_WEIGHT_KG.get(cat_name, self.AVG_MEAL_WEIGHT_KG))
+            measured_avoided = round(quantity * unit_wt, 3)
 
             try:
                 new_order_id = execute_db("""
                     INSERT INTO orders
-                    (order_number, student_id, total_amount, discount_amount, tax_amount, final_amount,
-                     payment_method, payment_status, order_status, estimated_prep_time, pickup_time,
-                     special_instructions, is_rescue_order, rescue_offer_id, collection_pin, created_at, updated_at)
-                    VALUES (%s, %s, %s, 0.00, 0.00, %s, %s, 'PAID', 'READY', 5, %s, %s, 1, %s, %s, NOW(), NOW())
+                    (order_number, order_uuid, student_id, pseudo_user_id, total_amount, discount_amount, tax_amount,
+                     tax_rate_applied, final_amount, payment_method, payment_status, order_status, estimated_prep_time,
+                     pickup_time, scheduled_pickup_at, special_instructions, is_rescue_order, rescue_offer_id, collection_pin,
+                     payment_confirmed_at, prep_timing_quality, idempotency_key, data_origin, is_genuine_order, dataset_eligible,
+                     created_at, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, 0.00, 0.00, 0.00, %s, %s, %s, 'READY', 5, %s, %s, %s, 1, %s, %s,
+                            """ + ("NULL" if is_cash else "NOW()") + """, 'PRE_MADE_RESCUE', %s, %s, %s, 0, NOW(), NOW())
                 """, (
                     order_num,
+                    order_uuid,
                     buyer_student_id,
+                    buyer_pseudo,
                     total_amount,
                     total_amount,
                     payment_method_clean,
+                    pay_stat,
+                    pickup_time_str,
                     pickup_time_str,
                     f"Smart Food Rescue Deal (Original Order #{offer['original_order_id']})",
                     offer_id,
                     collection_pin,
+                    clean_idem,
+                    origin,
+                    is_genuine,
                 ))
             except Exception as exc:
                 if "unique" in str(exc).lower() or "duplicate" in str(exc).lower():
@@ -541,14 +629,24 @@ class RescueService:
                 raise
 
             execute_db("""
-                INSERT INTO order_items (order_id, food_id, quantity, unit_price, subtotal)
-                VALUES (%s, %s, %s, %s, %s)
-            """, (new_order_id, offer["food_id"], quantity, unit_price, total_amount))
+                INSERT INTO order_items
+                (order_id, food_id, food_name_snapshot, category_id_snapshot, category_name_snapshot, quantity, unit_price, subtotal)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            """, (new_order_id, offer["food_id"], offer["food_name"], offer.get("category_id"), cat_name, quantity, unit_price, total_amount))
 
             execute_db("""
-                INSERT INTO payments (order_id, student_id, amount, payment_method, payment_status, transaction_ref, created_at)
-                VALUES (%s, %s, %s, %s, 'PAID', %s, NOW())
-            """, (new_order_id, buyer_student_id, total_amount, payment_method_clean, tx_ref))
+                INSERT INTO food_rescue_claims
+                (rescue_offer_id, claim_order_id, claimer_student_id, claimer_pseudo_id, quantity_claimed,
+                 unit_rescue_price, total_paid, claim_status, claimed_at, measured_waste_avoided_kg, data_origin)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, 'CLAIMED', NOW(), %s, %s)
+            """, (offer_id, new_order_id, buyer_student_id, buyer_pseudo, quantity, unit_price, total_amount, measured_avoided, origin))
+
+            pay_idem = f"PAY-RESCUE:{clean_idem}" if clean_idem else None
+            execute_db("""
+                INSERT INTO payments
+                (order_id, student_id, amount, payment_method, payment_status, transaction_type, transaction_ref, idempotency_key, processed_at, created_at)
+                VALUES (%s, %s, %s, %s, %s, 'CHARGE', %s, %s, NOW(), NOW())
+            """, (new_order_id, buyer_student_id, total_amount, payment_method_clean, pay_stat, tx_ref, pay_idem))
 
         buyer_msg = (
             f"Rescue Meal Confirmed! Order #{order_num}. Your pickup PIN is {collection_pin}. "

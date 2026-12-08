@@ -369,6 +369,14 @@ def admin_retrain_status():
     return jsonify({"success": True, "retrain": mlops_monitor.get_retrain_status()})
 
 
+@api_bp.route("/admin/dataset-analytics")
+@api_role_required(["admin"])
+def admin_dataset_analytics_api():
+    """Returns real-world dataset collection metrics, status separation & completeness audit."""
+    from services.dataset_service import dataset_service
+    return jsonify({"success": True, "analytics": dataset_service.get_analytics_summary()})
+
+
 @api_bp.route("/admin/decision-support")
 @api_role_required(["admin", "staff"])
 def admin_unified_decision_support():
@@ -438,8 +446,21 @@ def record_crowd_observation_api():
     if headcount < 0 or headcount > 2000 or queue_len < 0 or queue_len > 1000:
         return jsonify({"success": False, "error": "headcount and queue_length out of valid bounds."}), 400
     notes = str(data.get("notes") or "")[:300]
+    counters = 2
+    try:
+        counters = max(1, min(10, int(data.get("active_counters_open", 2) or 2)))
+    except (TypeError, ValueError):
+        counters = 2
     user = get_verified_session_user()
-    res = crowd_predictor.record_crowd_observation(slot, headcount, queue_len, observer_id=user["id"], notes=notes)
+    res = crowd_predictor.record_crowd_observation(
+        slot,
+        headcount,
+        queue_len,
+        observer_id=user["id"],
+        notes=notes,
+        active_counters_open=counters,
+        observation_source="API",
+    )
     return jsonify({"success": True, "observation": res})
 
 

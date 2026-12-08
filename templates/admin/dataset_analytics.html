@@ -1,0 +1,223 @@
+{% extends "base.html" %}
+
+{% block title %}Real-World Dataset Analytics (1,000-Order Target) – Smart Canteen Admin{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4 px-lg-5">
+
+  <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+    <div>
+      <span class="badge bg-danger text-white px-3 py-1 rounded-pill mb-1 fw-bold">
+        <i class="fa-solid fa-database me-1"></i> Research &amp; Real-World Dataset Governance
+      </span>
+      <h3 class="fw-bold mb-0">Real-World Order Dataset Analytics</h3>
+      <p class="text-muted small mb-0">
+        Engine: <b>{{ analytics.database.backend|upper }}</b> • Schema: <code>{{ analytics.database.schema_version }}</code> • Strictly excludes cancelled, refunded, pending, failed, legacy &amp; synthetic rows from target count
+      </p>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+      <a href="{{ url_for('admin.dataset_export', format='zip', include_legacy=0) }}" class="btn btn-dark rounded-pill px-3 fw-bold">
+        <i class="fa-solid fa-file-zipper me-1 text-warning"></i> Export Genuine Bundle (ZIP)
+      </a>
+      <a href="{{ url_for('admin.dataset_export', format='zip', include_legacy=1) }}" class="btn btn-outline-dark rounded-pill px-3 fw-semibold">
+        <i class="fa-solid fa-box-archive me-1"></i> Export With Legacy (ZIP)
+      </a>
+      <a href="{{ url_for('admin.dashboard') }}" class="btn btn-outline-secondary rounded-pill px-3">Back to Dashboard</a>
+    </div>
+  </div>
+
+  <!-- 1,000-Order Milestone Tracker & Collection Period -->
+  <div class="row g-3 mb-4">
+    <div class="col-lg-6">
+      <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
+        <div class="d-flex justify-content-between align-items-start mb-2">
+          <div>
+            <div class="text-muted small fw-semibold">Target Milestone (Genuinely Completed Production Orders)</div>
+            <h2 class="fw-bold text-danger mb-0">
+              {{ analytics.target.genuine_completed_orders }} <span class="fs-5 text-muted fw-normal">/ {{ analytics.target.target_completed_orders }}</span>
+            </h2>
+          </div>
+          <span class="badge bg-danger-subtle text-danger border border-danger rounded-pill px-3 py-2 fs-6 fw-bold">
+            {{ analytics.target.progress_pct }}%
+          </span>
+        </div>
+        <div class="progress rounded-pill mb-3" style="height: 14px;">
+          <div class="progress-bar bg-danger progress-bar-striped" style="width: {{ analytics.target.progress_pct }}%;"></div>
+        </div>
+        <div class="row g-2 small text-muted">
+          <div class="col-4"><div class="p-2 bg-light rounded-3">Regular Completed<br><b class="text-dark">{{ analytics.target.genuine_regular_completed }}</b></div></div>
+          <div class="col-4"><div class="p-2 bg-light rounded-3">Rescue Completed<br><b class="text-dark">{{ analytics.target.genuine_rescue_completed }}</b></div></div>
+          <div class="col-4"><div class="p-2 bg-light rounded-3">Remaining to 1,000<br><b class="text-dark">{{ analytics.target.remaining_to_target }}</b></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-6">
+      <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
+        <h6 class="fw-bold mb-3"><i class="fa-regular fa-calendar-check text-primary me-2"></i>Collection Period &amp; Provenance Classification</h6>
+        <div class="row g-2 small mb-3">
+          <div class="col-md-6">
+            <div class="p-2 bg-light rounded-3">
+              <div class="text-muted">Genuine Completed Window</div>
+              <div class="fw-bold text-dark">{{ analytics.target.collection_started_at }}</div>
+              <div class="text-muted">to {{ analytics.target.collection_latest_at }} (<b>{{ analytics.target.genuine_distinct_days }}</b> active days)</div>
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div class="p-2 bg-light rounded-3">
+              <div class="text-muted">Full Database Span</div>
+              <div class="fw-bold text-dark">{{ analytics.target.all_window_start }}</div>
+              <div class="text-muted">to {{ analytics.target.all_window_end }} (<b>{{ analytics.target.all_distinct_days }}</b> distinct days)</div>
+            </div>
+          </div>
+        </div>
+        <div class="d-flex flex-wrap gap-2 small">
+          <span class="badge bg-success-subtle text-success border px-3 py-2">PRODUCTION: <b>{{ analytics.provenance_breakdown.PRODUCTION }}</b></span>
+          <span class="badge bg-secondary-subtle text-dark border px-3 py-2">LEGACY_PRE_HARDENING: <b>{{ analytics.provenance_breakdown.LEGACY_PRE_HARDENING }}</b></span>
+          <span class="badge bg-warning-subtle text-dark border px-3 py-2">DEMO / TEST: <b>{{ analytics.provenance_breakdown.DEMO_TEST }}</b></span>
+          <span class="badge bg-info-subtle text-dark border px-3 py-2">SYNTHETIC: <b>{{ analytics.provenance_breakdown.SYNTHETIC }}</b></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Separated Order Status Classification Cards -->
+  <div class="card border-0 shadow-sm rounded-4 p-4 bg-white mb-4">
+    <h6 class="fw-bold mb-3"><i class="fa-solid fa-layer-group text-danger me-2"></i>Strict Order Status Separation ({{ analytics.status_breakdown.total_orders }} Total Database Orders)</h6>
+    <div class="row g-2 text-center small">
+      <div class="col-md-3 col-6"><div class="p-3 rounded-3 border bg-light"><div class="text-muted">Genuine Completed (Target)</div><div class="h4 fw-bold text-success mb-0">{{ analytics.target.genuine_completed_orders }}</div></div></div>
+      <div class="col-md-3 col-6"><div class="p-3 rounded-3 border bg-light"><div class="text-muted">All Completed (incl. Legacy)</div><div class="h4 fw-bold text-dark mb-0">{{ analytics.status_breakdown.all_completed }}</div></div></div>
+      <div class="col-md-2 col-4"><div class="p-3 rounded-3 border bg-light"><div class="text-muted">Pending (PLACED)</div><div class="h5 fw-bold text-primary mb-0">{{ analytics.status_breakdown.placed }}</div></div></div>
+      <div class="col-md-2 col-4"><div class="p-3 rounded-3 border bg-light"><div class="text-muted">Accepted / Prep / Ready</div><div class="h5 fw-bold text-warning mb-0">{{ analytics.status_breakdown.accepted + analytics.status_breakdown.preparing + analytics.status_breakdown.ready }}</div></div></div>
+      <div class="col-md-2 col-4"><div class="p-3 rounded-3 border bg-light"><div class="text-muted">Failed Attempts</div><div class="h5 fw-bold text-danger mb-0">{{ analytics.status_breakdown.failed }}</div></div></div>
+    </div>
+    <div class="row g-2 text-center small mt-2">
+      <div class="col-md-4"><div class="p-2 rounded-3 bg-light border">Cancelled Total: <b>{{ analytics.status_breakdown.cancelled_total }}</b></div></div>
+      <div class="col-md-4"><div class="p-2 rounded-3 bg-light border">Refunded Orders: <b>{{ analytics.status_breakdown.refunded }}</b> (₹{{ "%.2f"|format(analytics.status_breakdown.total_refund_amount) }})</div></div>
+      <div class="col-md-4"><div class="p-2 rounded-3 bg-light border">Unpaid Cancelled: <b>{{ analytics.status_breakdown.cancelled_unpaid }}</b></div></div>
+    </div>
+  </div>
+
+  <!-- Missing Timestamps & Data Completeness + Secondary Streams -->
+  <div class="row g-4 mb-4">
+    <div class="col-lg-7">
+      <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
+        <h6 class="fw-bold mb-3"><i class="fa-solid fa-clipboard-check text-success me-2"></i>Timestamp &amp; Field Completeness Audit</h6>
+        <div class="table-responsive">
+          <table class="table table-sm align-middle small mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Field / Lifecycle Signal</th>
+                <th>All Orders Present</th>
+                <th>All Missing (%)</th>
+                <th>Genuine Completed (%)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for c in analytics.completeness_audit %}
+                <tr>
+                  <td class="fw-semibold">{{ c.field }}</td>
+                  <td>{{ c.all_present }}</td>
+                  <td>
+                    <span class="badge {% if c.all_missing_pct == 0 %}bg-success-subtle text-success{% elif c.all_missing_pct < 30 %}bg-warning-subtle text-dark{% else %}bg-danger-subtle text-danger{% endif %}">
+                      {{ c.all_missing }} ({{ c.all_missing_pct }}%)
+                    </span>
+                  </td>
+                  <td>
+                    {% if c.genuine_pct is not none %}
+                      <b>{{ c.genuine_present }}</b> ({{ c.genuine_pct }}%)
+                    {% else %}
+                      <span class="text-muted">—</span>
+                    {% endif %}
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-5">
+      <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
+        <h6 class="fw-bold mb-3"><i class="fa-solid fa-diagram-project text-primary me-2"></i>AI Telemetry &amp; Secondary Dataset Readiness</h6>
+        <div class="list-group list-group-flush small">
+          <div class="list-group-item px-0 d-flex justify-content-between"><span>Physical Crowd Observations</span><b>{{ analytics.secondary_streams.crowd_observations.total or 0 }} logs ({{ analytics.secondary_streams.crowd_observations.prod_cnt or 0 }} prod)</b></div>
+          <div class="list-group-item px-0 d-flex justify-content-between"><span>Advance Seat Bookings (Checked-In / Done / No-Show)</span><b>{{ analytics.secondary_streams.seat_bookings.total or 0 }} ({{ analytics.secondary_streams.seat_bookings.checked_in or 0 }} / {{ analytics.secondary_streams.seat_bookings.completed or 0 }} / {{ analytics.secondary_streams.seat_bookings.no_show or 0 }})</b></div>
+          <div class="list-group-item px-0 d-flex justify-content-between"><span>Customer Feedback (Verified Purchases / Dish-Linked)</span><b>{{ analytics.secondary_streams.feedback.total or 0 }} ({{ analytics.secondary_streams.feedback.verified_purchases or 0 }} verified / {{ analytics.secondary_streams.feedback.linked_dishes or 0 }} dish)</b></div>
+          <div class="list-group-item px-0 d-flex justify-content-between"><span>Recommendation UI Interactions</span><b>{{ analytics.secondary_streams.recommendation_interactions }} events</b></div>
+          <div class="list-group-item px-0 d-flex justify-content-between"><span>Ingredient Ledger Rows (With Before/After Balances)</span><b>{{ analytics.secondary_streams.inventory_transactions.total or 0 }} ({{ analytics.secondary_streams.inventory_transactions.with_balance_snapshots or 0 }} snap)</b></div>
+          <div class="list-group-item px-0 d-flex justify-content-between"><span>Prepared Menu Stock Audit Rows</span><b>{{ analytics.secondary_streams.menu_stock_transactions }} rows</b></div>
+          <div class="list-group-item px-0 d-flex justify-content-between"><span>Food Rescue Offers &amp; Claims</span><b>{{ analytics.secondary_streams.food_rescue_offers.offers_total or 0 }} offers • {{ analytics.secondary_streams.food_rescue_claims.total_claims or 0 }} claims ({{ "%.2f"|format(analytics.secondary_streams.food_rescue_claims.measured_waste_kg or 0) }} kg)</b></div>
+        </div>
+        <div class="mt-3 d-flex flex-wrap gap-1">
+          {% for key in ['actual_fulfilled_sales', 'customer_demand_orders', 'kitchen_preparation', 'crowd_observations', 'food_recommendations', 'food_rescue', 'customer_feedback', 'inventory_ledger'] %}
+            <a href="{{ url_for('admin.dataset_export', dataset=key, include_legacy=1) }}" class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size: 0.72rem;">CSV: {{ key }}</a>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Food-Item Distribution & Chart -->
+  <div class="card border-0 shadow-sm rounded-4 p-4 bg-white">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+      <h6 class="fw-bold mb-0"><i class="fa-solid fa-bowl-food text-danger me-2"></i>Food-Item Distribution ({{ analytics.item_distribution|length }} Catalog Items)</h6>
+      <span class="badge bg-light text-dark border small">Zero genuine-order dishes: <b>{{ analytics.underrepresented_items|length }}</b></span>
+    </div>
+    <canvas id="itemDistChart" height="90" class="mb-4"></canvas>
+    <div class="table-responsive" style="max-height: 380px;">
+      <table class="table table-sm align-middle small mb-0">
+        <thead class="table-light">
+          <tr>
+            <th>Dish</th>
+            <th>Category</th>
+            <th>Price</th>
+            <th>Genuine Completed Orders</th>
+            <th>Genuine Units (Share %)</th>
+            <th>Historical Completed Units</th>
+            <th>Cancelled Units</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for it in analytics.item_distribution %}
+            <tr>
+              <td class="fw-semibold">{{ it.food_name }}{% if it.is_archived %} <span class="badge bg-secondary">Archived</span>{% endif %}</td>
+              <td>{{ it.category_name }}</td>
+              <td>₹{{ "%.2f"|format(it.price) }}</td>
+              <td><b>{{ it.genuine_completed_orders }}</b></td>
+              <td>{{ it.genuine_completed_units }} ({{ it.genuine_share_pct }}%)</td>
+              <td class="text-muted">{{ it.all_completed_units }}</td>
+              <td class="text-danger">{{ it.cancelled_units }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const ctx = document.getElementById('itemDistChart');
+  if (!ctx || typeof Chart === 'undefined') return;
+  const rows = {{ analytics.item_distribution|tojson }};
+  new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: rows.map(r => r.food_name),
+      datasets: [
+        { label: 'Genuine Completed Units', data: rows.map(r => r.genuine_completed_units), backgroundColor: '#dc3545' },
+        { label: 'All Historical Completed Units', data: rows.map(r => r.all_completed_units), backgroundColor: '#cbd5e1' },
+      ]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { position: 'top' } },
+      scales: { x: { ticks: { maxRotation: 45, minRotation: 25, font: { size: 10 } } }, y: { beginAtZero: true } }
+    }
+  });
+});
+</script>
+{% endblock %}

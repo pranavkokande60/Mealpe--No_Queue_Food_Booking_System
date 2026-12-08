@@ -75,6 +75,14 @@ def dashboard():
         crowd_now=crowd_now,
         peak_warnings=peak_warnings,
         staffing_advisory=staffing_advisory,
+        time_slots=crowd_predictor.TIME_SLOTS,
+        today_bookings=query_db("""
+            SELECT b.id, b.booking_code, b.time_slot, b.guests_count, b.status, t.table_number
+            FROM seat_bookings b
+            JOIN seat_tables t ON b.table_id = t.id
+            WHERE b.booking_date = CURDATE() AND b.status IN ('CONFIRMED', 'CHECKED_IN')
+            ORDER BY b.time_slot ASC
+        """) or [],
         now=datetime.datetime.now(),
     )
 
@@ -177,6 +185,47 @@ def daily_demand():
     return render_template("staff/daily_demand.html", predictions=predictions, today=datetime.date.today())
 
 
+@staff_bp.route("/crowd-observation", methods=["POST"])
+@role_required(["staff", "admin"])
+def log_crowd_observation():
+    """Allows kitchen/counter staff to log real-world physical headcount & queue depth during service."""
+    time_slot = (request.form.get("time_slot") or "12:30 - 01:00").strip()
+    headcount = request.form.get("observed_headcount", type=int, default=15)
+    queue_len = request.form.get("observed_queue_length", type=int, default=3)
+    counters = request.form.get("active_counters_open", type=int, default=2)
+    notes = (request.form.get("notes") or "").strip()[:300]
+    try:
+        if time_slot not in crowd_predictor.TIME_SLOTS:
+            raise ValueError("Invalid time slot selected.")
+        if headcount is None or headcount < 0 or headcount > 2000 or queue_len is None or queue_len < 0 or queue_len > 1000:
+            raise ValueError("Headcount and queue length must be non-negative realistic counts.")
+        res = crowd_predictor.record_crowd_observation(
+            time_slot=time_slot,
+            observed_headcount=headcount,
+            observed_queue_length=queue_len,
+            observer_id=session["user_id"],
+            notes=notes,
+            active_counters_open=counters or 2,
+            observation_source="STAFF_KDS",
+        )
+        flash(f"Logged KDS crowd observation ({res['observed_level']}) for {time_slot}.", "success")
+    except Exception as e:
+        flash(str(e), "danger")
+    return redirect(url_for("staff.dashboard"))
+
+
+@staff_bp.route("/booking/<int:booking_id>/status/<string:new_status>", methods=["POST"])
+@role_required(["staff", "admin"])
+def update_booking_status(booking_id, new_status):
+    from services.seat_service import seat_service
+    try:
+        res = seat_service.update_booking_status(booking_id, new_status)
+        flash(f"Seat booking #{booking_id} updated to {res['status']}.", "success")
+    except Exception as e:
+        flash(str(e), "danger")
+    return redirect(url_for("staff.dashboard"))
+
+
 @staff_bp.route("/inventory-quick", methods=["GET", "POST"])
 @role_required(["staff", "admin"])
 def inventory_quick():
@@ -190,11 +239,26 @@ def inventory_quick():
             flash(str(ve), "danger")
             return redirect(url_for("staff.inventory_quick"))
 
+        prev_row = query_db("SELECT stock_quantity FROM food_items WHERE id = %s", (food_id,), one=True)
+        before_qty = int((prev_row or {}).get("stock_quantity") or 0)
         is_avail = 1 if stock_qty > 0 else 0
         execute_db(
             "UPDATE food_items SET stock_quantity = %s, is_available = %s WHERE id = %s",
             (stock_qty, is_avail, food_id),
         )
+        execute_db("""
+            INSERT INTO menu_stock_transactions
+            (food_id, transaction_type, qty_delta, stock_before, stock_after, actor_user_id, notes, created_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, NOW())
+        """, (
+            food_id,
+            "RESTOCK" if stock_qty > before_qty else "MANUAL_ADJUSTMENT",
+            stock_qty - before_qty,
+            before_qty,
+            stock_qty,
+            session["user_id"],
+            "Staff quick stock update",
+        ))
         flash("Stock updated instantly for kitchen counter.", "success")
         return redirect(url_for("staff.inventory_quick"))
 

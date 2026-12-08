@@ -95,6 +95,31 @@
             </div>
           </div>
 
+          <!-- Optional Advance Dining Slot / Seat Link -->
+          <div class="row g-2 mb-3">
+            {% if upcoming_bookings %}
+              <div class="col-md-6">
+                <label class="form-label fw-semibold small text-muted">Link Reserved Table (Optional)</label>
+                <select name="seat_booking_id" class="form-select bg-light">
+                  <option value="">No table reservation linked</option>
+                  {% for bk in upcoming_bookings %}
+                    <option value="{{ bk.id }}">Table {{ bk.table_number }} • {{ bk.booking_date }} ({{ bk.time_slot }})</option>
+                  {% endfor %}
+                </select>
+              </div>
+            {% endif %}
+            <div class="col-md-{% if upcoming_bookings %}6{% else %}12{% endif %}">
+              <label class="form-label fw-semibold small text-muted">Pickup Preference</label>
+              <select name="advance_slot_label" class="form-select bg-light">
+                <option value="">Immediate / Live Queue</option>
+                <option value="08:30 - 09:00">Advance: 08:30 - 09:00</option>
+                <option value="12:30 - 01:00">Advance: 12:30 - 01:00</option>
+                <option value="01:00 - 01:30">Advance: 01:00 - 01:30</option>
+                <option value="04:30 - 05:00">Advance: 04:30 - 05:00</option>
+              </select>
+            </div>
+          </div>
+
           <!-- Special Kitchen Instructions -->
           <div class="mb-4">
             <label class="form-label fw-semibold small text-muted">Special Cooking Instructions (Optional)</label>

@@ -3,7 +3,7 @@ import secrets
 import threading
 from typing import List, Dict, Any, Optional
 from flask import g
-from database.db import query_db, execute_db, db_transaction
+from database.db import query_db, execute_db, db_transaction, ensure_user_pseudo_id
 from utils.logger import get_logger
 
 logger = get_logger("mealpe.seats")
@@ -98,8 +98,17 @@ class SeatService:
             "time_slots": self.AVAILABLE_TIME_SLOTS,
         }
 
-    def book_seat(self, student_id: int, table_id: int, booking_date: str, time_slot: str, guests_count: int = 1) -> Dict[str, Any]:
-        """Atomically reserves a table with strict input validation and double-booking prevention."""
+    def book_seat(
+        self,
+        student_id: int,
+        table_id: int,
+        booking_date: str,
+        time_slot: str,
+        guests_count: int = 1,
+        linked_order_id: Optional[int] = None,
+        data_origin: str = "PRODUCTION",
+    ) -> Dict[str, Any]:
+        """Atomically reserves a table with strict input validation, lead-time logging & double-booking prevention."""
         try:
             b_date = datetime.date.fromisoformat(str(booking_date).strip()[:10])
         except ValueError:
@@ -119,6 +128,19 @@ class SeatService:
             raise ValueError("Guest count must be at least 1.")
 
         norm_date = b_date.strftime("%Y-%m-%d")
+        now = datetime.datetime.now()
+        lead_mins = None
+        try:
+            start_hm = time_slot.split("-")[0].strip()
+            hr, mn = [int(x) for x in start_hm.split(":")]
+            if hr < 8:
+                hr += 12
+            slot_dt = datetime.datetime(b_date.year, b_date.month, b_date.day, hr, mn)
+            lead_mins = max(0, int((slot_dt - now).total_seconds() // 60))
+        except Exception:
+            lead_mins = 0
+        origin = str(data_origin or "PRODUCTION").strip().upper()[:32]
+
         with self._booking_lock, db_transaction():
             backend = getattr(g, "db_backend", "sqlite")
             for_update = " FOR UPDATE" if backend in ("postgres", "mysql") else ""
@@ -143,12 +165,26 @@ class SeatService:
             if student_conflict:
                 raise ValueError(f"You already have Table {student_conflict['table_id']} reserved for {time_slot}.")
 
+            pseudo_uid = ensure_user_pseudo_id(int(student_id))
             booking_code = f"SEAT-{secrets.token_hex(3).upper()}"
             try:
                 booking_id = execute_db("""
-                    INSERT INTO seat_bookings (booking_code, student_id, table_id, guests_count, booking_date, time_slot, status, created_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, 'CONFIRMED', NOW())
-                """, (booking_code, student_id, table_id, guests, norm_date, time_slot))
+                    INSERT INTO seat_bookings
+                    (booking_code, student_id, pseudo_user_id, table_id, linked_order_id, guests_count,
+                     booking_date, time_slot, lead_time_minutes, status, data_origin, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'CONFIRMED', %s, NOW())
+                """, (
+                    booking_code,
+                    student_id,
+                    pseudo_uid,
+                    table_id,
+                    int(linked_order_id) if linked_order_id else None,
+                    guests,
+                    norm_date,
+                    time_slot,
+                    lead_mins,
+                    origin,
+                ))
             except Exception as exc:
                 err_l = str(exc).lower()
                 if "unique" in err_l or "duplicate" in err_l:
@@ -188,8 +224,34 @@ class SeatService:
         """, (guests_count, booking_date, time_slot))
         return tables[0] if tables else None
 
-    def cancel_booking(self, booking_id: int, user_id: int, is_admin: bool = False) -> Dict[str, Any]:
+    def update_booking_status(self, booking_id: int, new_status: str) -> Dict[str, Any]:
+        """Transitions an advance seat reservation to CHECKED_IN, COMPLETED, or NO_SHOW with lifecycle timestamps."""
+        target = str(new_status or "").strip().upper()
+        if target not in ("CHECKED_IN", "COMPLETED", "NO_SHOW"):
+            raise ValueError("Unsupported booking status transition.")
+        with self._booking_lock, db_transaction():
+            booking = query_db("SELECT * FROM seat_bookings WHERE id = %s", (int(booking_id),), one=True)
+            if not booking:
+                raise ValueError("Reservation not found.")
+            if booking["status"] == "CANCELLED":
+                raise ValueError("Cannot update a cancelled reservation.")
+            if target == "CHECKED_IN":
+                execute_db(
+                    "UPDATE seat_bookings SET status = 'CHECKED_IN', checked_in_at = COALESCE(checked_in_at, NOW()) WHERE id = %s",
+                    (int(booking_id),),
+                )
+            elif target == "COMPLETED":
+                execute_db(
+                    "UPDATE seat_bookings SET status = 'COMPLETED', checked_in_at = COALESCE(checked_in_at, NOW()), completed_at = COALESCE(completed_at, NOW()) WHERE id = %s",
+                    (int(booking_id),),
+                )
+            else:
+                execute_db("UPDATE seat_bookings SET status = 'NO_SHOW' WHERE id = %s", (int(booking_id),))
+        return {"success": True, "booking_id": int(booking_id), "status": target}
+
+    def cancel_booking(self, booking_id: int, user_id: int, is_admin: bool = False, reason: Optional[str] = None) -> Dict[str, Any]:
         """Atomically cancels a table reservation and notifies student."""
+        clean_reason = str(reason).strip()[:255] if reason else ("Cancelled by admin" if is_admin else "Cancelled by student")
         with self._booking_lock, db_transaction():
             if is_admin:
                 booking = query_db("""
@@ -211,7 +273,10 @@ class SeatService:
             if booking["status"] == "CANCELLED":
                 raise ValueError("This table reservation has already been cancelled.")
 
-            execute_db("UPDATE seat_bookings SET status = 'CANCELLED' WHERE id = %s", (booking_id,))
+            execute_db(
+                "UPDATE seat_bookings SET status = 'CANCELLED', cancelled_at = COALESCE(cancelled_at, NOW()), cancellation_reason = COALESCE(cancellation_reason, %s) WHERE id = %s",
+                (clean_reason, booking_id),
+            )
             msg = f"Your reservation for Table {booking['table_number']} ({booking['section']}) on {booking['booking_date']} at {booking['time_slot']} has been cancelled."
             execute_db("""
                 INSERT INTO notifications (user_id, title, message, type, link, created_at)

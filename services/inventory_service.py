@@ -600,7 +600,60 @@ class InventoryService:
             "active_order_days": active_order_days,
         }
 
-    def consume_for_order(self, cart_items: List[Dict[str, Any]], order_number: str = "") -> int:
+    def _record_inventory_ledger(
+        self,
+        inventory_id: int,
+        tx_type: str,
+        delta_sign: int,
+        qty: float,
+        reference_key: Optional[str],
+        notes: str,
+        order_id: Optional[int] = None,
+        actor_user_id: Optional[int] = None,
+        expiry_batch_date: Optional[str] = None,
+    ) -> None:
+        """Applies atomic stock update and records before/after inventory balance ledger row."""
+        row = query_db(
+            "SELECT current_stock, unit, cost_per_unit FROM inventory WHERE id = %s",
+            (int(inventory_id),),
+            one=True,
+        )
+        if not row:
+            return
+        before = round(float(row.get("current_stock") or 0.0), 3)
+        after = round(max(0.0, before + (delta_sign * qty)), 3) if delta_sign < 0 else round(before + qty, 3)
+        execute_db(
+            "UPDATE inventory SET current_stock = %s, updated_at = NOW() WHERE id = %s",
+            (after, int(inventory_id)),
+        )
+        execute_db("""
+            INSERT INTO inventory_transactions
+            (inventory_id, order_id, actor_user_id, transaction_type, quantity, unit, unit_cost,
+             stock_before, stock_after, expiry_batch_date, reference_key, notes, created_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
+        """, (
+            int(inventory_id),
+            order_id,
+            actor_user_id,
+            tx_type,
+            qty,
+            row.get("unit"),
+            round(float(row.get("cost_per_unit") or 0.0), 2),
+            before,
+            after,
+            expiry_batch_date,
+            reference_key,
+            notes,
+        ))
+        self._sync_persisted_status(int(inventory_id))
+
+    def consume_for_order(
+        self,
+        cart_items: List[Dict[str, Any]],
+        order_number: str = "",
+        order_id: Optional[int] = None,
+        actor_user_id: Optional[int] = None,
+    ) -> int:
         """Atomically deducts BOM raw materials for a placed order; idempotent per (inventory_id, order_number)."""
         if not cart_items:
             return 0
@@ -618,20 +671,26 @@ class InventoryService:
                     continue
                 if ref_key and self._tx_exists(iid, ref_key):
                     continue
-                execute_db("""
-                    UPDATE inventory
-                    SET current_stock = GREATEST(0, current_stock - %s), updated_at = NOW()
-                    WHERE id = %s
-                """, (rounded, iid))
-                execute_db("""
-                    INSERT INTO inventory_transactions (inventory_id, transaction_type, quantity, reference_key, notes, created_at)
-                    VALUES (%s, 'USAGE', %s, %s, %s, NOW())
-                """, (iid, rounded, ref_key, f"Auto-deducted for Order #{order_number}"))
-                self._sync_persisted_status(iid)
+                self._record_inventory_ledger(
+                    inventory_id=iid,
+                    tx_type="USAGE",
+                    delta_sign=-1,
+                    qty=rounded,
+                    reference_key=ref_key,
+                    notes=f"Auto-deducted for Order #{order_number}",
+                    order_id=order_id,
+                    actor_user_id=actor_user_id,
+                )
                 deducted_count += 1
         return deducted_count
 
-    def restore_for_order(self, order_items: List[Dict[str, Any]], order_number: str = "") -> int:
+    def restore_for_order(
+        self,
+        order_items: List[Dict[str, Any]],
+        order_number: str = "",
+        order_id: Optional[int] = None,
+        actor_user_id: Optional[int] = None,
+    ) -> int:
         """Atomically restores BOM raw materials when a pre-prep order is cancelled; idempotent per order_number."""
         if not order_items:
             return 0
@@ -649,16 +708,16 @@ class InventoryService:
                     continue
                 if ref_key and self._tx_exists(iid, ref_key):
                     continue
-                execute_db("""
-                    UPDATE inventory
-                    SET current_stock = current_stock + %s, updated_at = NOW()
-                    WHERE id = %s
-                """, (rounded, iid))
-                execute_db("""
-                    INSERT INTO inventory_transactions (inventory_id, transaction_type, quantity, reference_key, notes, created_at)
-                    VALUES (%s, 'RESTORE', %s, %s, %s, NOW())
-                """, (iid, rounded, ref_key, f"Restored from cancelled Order #{order_number}"))
-                self._sync_persisted_status(iid)
+                self._record_inventory_ledger(
+                    inventory_id=iid,
+                    tx_type="RESTORE",
+                    delta_sign=1,
+                    qty=rounded,
+                    reference_key=ref_key,
+                    notes=f"Restored from cancelled Order #{order_number}",
+                    order_id=order_id,
+                    actor_user_id=actor_user_id,
+                )
                 restored_count += 1
         return restored_count
 
@@ -669,13 +728,14 @@ class InventoryService:
         cost_per_unit: Optional[float] = None,
         notes: Optional[str] = None,
         reference_key: Optional[str] = None,
+        actor_user_id: Optional[int] = None,
     ) -> bool:
         qty = round(float(quantity), 3)
         if qty <= 0:
             raise ValueError("Restock quantity must be greater than zero.")
 
         with self._tx_lock, db_transaction():
-            item = query_db("SELECT id, unit FROM inventory WHERE id = %s", (int(item_id),), one=True)
+            item = query_db("SELECT id, unit, expiry_days FROM inventory WHERE id = %s", (int(item_id),), one=True)
             if not item:
                 return False
             if reference_key and self._tx_exists(int(item_id), reference_key):
@@ -683,19 +743,21 @@ class InventoryService:
 
             if cost_per_unit is not None and float(cost_per_unit) > 0:
                 execute_db(
-                    "UPDATE inventory SET current_stock = current_stock + %s, cost_per_unit = %s, updated_at = NOW() WHERE id = %s",
-                    (qty, float(cost_per_unit), int(item_id)),
+                    "UPDATE inventory SET cost_per_unit = %s, updated_at = NOW() WHERE id = %s",
+                    (float(cost_per_unit), int(item_id)),
                 )
-            else:
-                execute_db(
-                    "UPDATE inventory SET current_stock = current_stock + %s, updated_at = NOW() WHERE id = %s",
-                    (qty, int(item_id)),
-                )
-            execute_db("""
-                INSERT INTO inventory_transactions (inventory_id, transaction_type, quantity, reference_key, notes, created_at)
-                VALUES (%s, 'PURCHASE', %s, %s, %s, NOW())
-            """, (int(item_id), qty, reference_key, notes or f"Restocked {qty} {item['unit']}"))
-            self._sync_persisted_status(int(item_id))
+            exp_days = int(item.get("expiry_days") or 7)
+            exp_dt = (datetime.date.today() + datetime.timedelta(days=exp_days)).strftime("%Y-%m-%d")
+            self._record_inventory_ledger(
+                inventory_id=int(item_id),
+                tx_type="PURCHASE",
+                delta_sign=1,
+                qty=qty,
+                reference_key=reference_key,
+                notes=notes or f"Restocked {qty} {item['unit']}",
+                actor_user_id=actor_user_id,
+                expiry_batch_date=exp_dt,
+            )
             return True
 
     def log_usage_or_waste(
@@ -705,6 +767,7 @@ class InventoryService:
         quantity: float,
         notes: Optional[str] = None,
         reference_key: Optional[str] = None,
+        actor_user_id: Optional[int] = None,
     ) -> bool:
         norm_type = str(tx_type or "WASTED").strip().upper()
         if norm_type not in self.VALID_LOG_TYPES:
@@ -720,16 +783,15 @@ class InventoryService:
             if reference_key and self._tx_exists(int(item_id), reference_key):
                 return True
 
-            execute_db("""
-                UPDATE inventory
-                SET current_stock = GREATEST(0, current_stock - %s), updated_at = NOW()
-                WHERE id = %s
-            """, (qty, int(item_id)))
-            execute_db("""
-                INSERT INTO inventory_transactions (inventory_id, transaction_type, quantity, reference_key, notes, created_at)
-                VALUES (%s, %s, %s, %s, %s, NOW())
-            """, (int(item_id), norm_type, qty, reference_key, notes or f"Logged {norm_type} ({qty})"))
-            self._sync_persisted_status(int(item_id))
+            self._record_inventory_ledger(
+                inventory_id=int(item_id),
+                tx_type=norm_type,
+                delta_sign=-1,
+                qty=qty,
+                reference_key=reference_key,
+                notes=notes or f"Logged {norm_type} ({qty})",
+                actor_user_id=actor_user_id,
+            )
             return True
 
 

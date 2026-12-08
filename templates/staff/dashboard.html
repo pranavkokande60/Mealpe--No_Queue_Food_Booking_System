@@ -60,6 +60,41 @@
     </div>
   {% endif %}
 
+  <!-- Quick Real-World Crowd & Queue Observation Pulse Bar -->
+  <div class="card border-0 shadow-sm rounded-4 p-3 bg-white mb-3">
+    <form action="{{ url_for('staff.log_crowd_observation') }}" method="POST" class="row g-2 align-items-end">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="col-md-3">
+        <label class="form-label small fw-bold text-muted mb-1">Log Live Crowd Observation</label>
+        <select name="time_slot" class="form-select form-select-sm bg-light">
+          {% for ts in time_slots or [] %}
+            <option value="{{ ts }}">{{ ts }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2 col-4">
+        <label class="form-label small text-muted mb-1">Hall Headcount</label>
+        <input type="number" name="observed_headcount" min="0" max="2000" value="25" class="form-control form-control-sm bg-light" required>
+      </div>
+      <div class="col-md-2 col-4">
+        <label class="form-label small text-muted mb-1">Counter Queue</label>
+        <input type="number" name="observed_queue_length" min="0" max="1000" value="5" class="form-control form-control-sm bg-light" required>
+      </div>
+      <div class="col-md-1 col-4">
+        <label class="form-label small text-muted mb-1">Counters</label>
+        <input type="number" name="active_counters_open" min="1" max="10" value="2" class="form-control form-control-sm bg-light" required>
+      </div>
+      <div class="col-md-2">
+        <input type="text" name="notes" class="form-control form-control-sm bg-light" placeholder="Optional counter note">
+      </div>
+      <div class="col-md-2">
+        <button type="submit" class="btn btn-outline-primary btn-sm w-100 rounded-pill fw-semibold">
+          <i class="fa-solid fa-users-viewfinder me-1"></i> Log Crowd Pulse
+        </button>
+      </div>
+    </form>
+  </div>
+
   <!-- Station Workload, Bottlenecks, Demand/Crowd Sync & Recommended Priority Queue -->
   <div class="row g-3 mb-4">
     <div class="col-lg-7">
@@ -329,6 +364,39 @@
     </div>
   {% endif %}
 
+  <!-- Today's Table Reservations (Check-in / Complete / No-Show) -->
+  {% if today_bookings %}
+    <div class="mt-4 card border-0 shadow-sm rounded-4 p-3 bg-white">
+      <h6 class="fw-bold mb-2"><i class="fa-solid fa-chair text-primary me-1"></i> Today's Dining Table Reservations ({{ today_bookings|length }})</h6>
+      <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0">
+          <thead class="table-light small">
+            <tr><th>Code</th><th>Table</th><th>Slot</th><th>Guests</th><th>Status</th><th>Action</th></tr>
+          </thead>
+          <tbody class="small">
+            {% for tb in today_bookings %}
+              <tr>
+                <td class="fw-bold">{{ tb.booking_code }}</td>
+                <td>{{ tb.table_number }}</td>
+                <td>{{ tb.time_slot }}</td>
+                <td>{{ tb.guests_count }}</td>
+                <td><span class="badge bg-info text-dark">{{ tb.status }}</span></td>
+                <td class="d-flex gap-1">
+                  {% if tb.status == 'CONFIRMED' %}
+                    <form action="{{ url_for('staff.update_booking_status', booking_id=tb.id, new_status='CHECKED_IN') }}" method="POST"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="btn btn-outline-success btn-sm py-0 px-2">Check-In</button></form>
+                    <form action="{{ url_for('staff.update_booking_status', booking_id=tb.id, new_status='NO_SHOW') }}" method="POST"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2">No-Show</button></form>
+                  {% elif tb.status == 'CHECKED_IN' %}
+                    <form action="{{ url_for('staff.update_booking_status', booking_id=tb.id, new_status='COMPLETED') }}" method="POST"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="btn btn-dark btn-sm py-0 px-2">Complete</button></form>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {% endif %}
+
   <!-- Active Food Rescue Offers Monitoring Section -->
   {% if active_rescue_offers %}
     <div class="mt-5">
@@ -362,7 +430,12 @@
 
 <script src="{{ url_for('static', filename='js/kitchen_board.js') }}"></script>
 <script>
-// Auto-refresh KDS board every 6 seconds to show incoming orders
-setTimeout(() => { location.reload(); }, 7000);
+// Auto-refresh KDS board every 7 seconds unless staff is actively filling an observation/note input
+setTimeout(() => {
+  const activeTag = document.activeElement ? document.activeElement.tagName : '';
+  if (!['INPUT', 'SELECT', 'TEXTAREA'].includes(activeTag)) {
+    location.reload();
+  }
+}, 7000);
 </script>
 {% endblock %}

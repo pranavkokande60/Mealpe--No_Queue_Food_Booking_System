@@ -143,8 +143,15 @@ class CrowdPredictionEngine:
         observed_queue_length: int,
         observer_id: Optional[int] = None,
         notes: str = "",
+        active_counters_open: int = 2,
+        seating_occupied_count: Optional[int] = None,
+        estimated_queue_wait_mins: Optional[float] = None,
+        observation_source: str = "STAFF_MANUAL",
+        data_origin: str = "PRODUCTION",
     ) -> Dict[str, Any]:
         """Records an independent human/sensor headcount + queue length observation."""
+        from database.db import ensure_user_pseudo_id
+
         tables_res = query_db("SELECT COALESCE(SUM(capacity), 60) as cap FROM seat_tables WHERE is_active = 1", one=True)
         total_seats = float(tables_res["cap"] or 60) if tables_res else 60.0
         occ_ratio = (observed_headcount / total_seats) if total_seats > 0 else 0.0
@@ -157,13 +164,45 @@ class CrowdPredictionEngine:
         else:
             level = "LOW"
 
+        today_str = datetime.date.today().strftime("%Y-%m-%d")
+        obs_pseudo = ensure_user_pseudo_id(int(observer_id)) if observer_id is not None else None
+        counters = max(1, min(10, int(active_counters_open or 2)))
+        est_wait = (
+            round(float(estimated_queue_wait_mins), 2)
+            if estimated_queue_wait_mins is not None
+            else round(max(1.0, (int(observed_queue_length) * 1.4) / counters), 1)
+        )
+        src = str(observation_source or "STAFF_MANUAL").strip().upper()[:32]
+        orig = str(data_origin or "PRODUCTION").strip().upper()[:32]
+
         obs_id = execute_db("""
             INSERT INTO crowd_observations
-            (observed_at, time_slot, observed_headcount, observed_queue_length, observed_level, observer_id, notes, created_at)
-            VALUES (NOW(), %s, %s, %s, %s, %s, %s, NOW())
-        """, (time_slot, int(observed_headcount), int(observed_queue_length), level, observer_id, notes))
+            (observed_at, observation_date, time_slot, observed_headcount, observed_queue_length,
+             observed_level, active_counters_open, seating_occupied_count, estimated_queue_wait_mins,
+             observation_source, observer_id, observer_pseudo_id, notes, data_origin, created_at)
+            VALUES (NOW(), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
+        """, (
+            today_str,
+            time_slot,
+            int(observed_headcount),
+            int(observed_queue_length),
+            level,
+            counters,
+            int(seating_occupied_count) if seating_occupied_count is not None else None,
+            est_wait,
+            src,
+            observer_id,
+            obs_pseudo,
+            notes,
+            orig,
+        ))
         inference_cache.invalidate("crowd:")
-        return {"id": obs_id, "time_slot": time_slot, "observed_level": level}
+        return {
+            "id": obs_id,
+            "time_slot": time_slot,
+            "observed_level": level,
+            "estimated_queue_wait_mins": est_wait,
+        }
 
     def get_recent_crowd_observations(self, limit: int = 10) -> List[Dict[str, Any]]:
         try:

@@ -3,8 +3,10 @@ import hashlib
 import os
 import sqlite3
 import re
+import secrets
 import threading
 import time
+import uuid
 from flask import g, current_app, has_app_context
 from config import Config
 from utils.logger import get_logger
@@ -203,6 +205,406 @@ def _try_mysql_connection():
             pass
 
     return None
+
+_DATASET_MIGRATION_VERSION = "2026_12_real_world_dataset_collection"
+
+_DATASET_COLUMNS_SPEC = {
+    "users": [
+        ("pseudo_user_id", "TEXT", "VARCHAR(36)"),
+        ("is_active", "INTEGER NOT NULL DEFAULT 1", "SMALLINT NOT NULL DEFAULT 1"),
+        ("archived_at", "TEXT", "TIMESTAMP NULL"),
+    ],
+    "food_items": [
+        ("is_archived", "INTEGER NOT NULL DEFAULT 0", "SMALLINT NOT NULL DEFAULT 0"),
+    ],
+    "orders": [
+        ("order_uuid", "TEXT", "VARCHAR(36)"),
+        ("pseudo_user_id", "TEXT", "VARCHAR(36)"),
+        ("scheduled_pickup_at", "TEXT", "TIMESTAMP NULL"),
+        ("actual_pickup_at", "TEXT", "TIMESTAMP NULL"),
+        ("total_wait_minutes", "REAL", "REAL NULL"),
+        ("prep_timing_quality", "TEXT DEFAULT 'NONE'", "VARCHAR(30) DEFAULT 'NONE'"),
+        ("payment_confirmed_at", "TEXT", "TIMESTAMP NULL"),
+        ("payment_failed_at", "TEXT", "TIMESTAMP NULL"),
+        ("payment_failure_reason", "TEXT", "VARCHAR(255) NULL"),
+        ("tax_rate_applied", "REAL DEFAULT 0.05", "REAL DEFAULT 0.05"),
+        ("is_advance_order", "INTEGER DEFAULT 0", "SMALLINT DEFAULT 0"),
+        ("advance_slot_label", "TEXT", "VARCHAR(30) NULL"),
+        ("seat_booking_id", "INTEGER", "INT NULL"),
+        ("data_origin", "TEXT NOT NULL DEFAULT 'PRODUCTION'", "VARCHAR(32) NOT NULL DEFAULT 'PRODUCTION'"),
+        ("is_genuine_order", "INTEGER NOT NULL DEFAULT 1", "SMALLINT NOT NULL DEFAULT 1"),
+        ("dataset_eligible", "INTEGER NOT NULL DEFAULT 0", "SMALLINT NOT NULL DEFAULT 0"),
+    ],
+    "order_items": [
+        ("food_name_snapshot", "TEXT", "VARCHAR(120) NULL"),
+        ("category_id_snapshot", "INTEGER", "INT NULL"),
+        ("category_name_snapshot", "TEXT", "VARCHAR(80) NULL"),
+    ],
+    "payments": [
+        ("transaction_type", "TEXT NOT NULL DEFAULT 'CHARGE'", "VARCHAR(24) NOT NULL DEFAULT 'CHARGE'"),
+        ("idempotency_key", "TEXT", "VARCHAR(80) NULL"),
+        ("failure_reason", "TEXT", "VARCHAR(255) NULL"),
+        ("processed_at", "TEXT", "TIMESTAMP NULL"),
+    ],
+    "seat_bookings": [
+        ("pseudo_user_id", "TEXT", "VARCHAR(36) NULL"),
+        ("linked_order_id", "INTEGER", "INT NULL"),
+        ("lead_time_minutes", "INTEGER", "INT NULL"),
+        ("checked_in_at", "TEXT", "TIMESTAMP NULL"),
+        ("completed_at", "TEXT", "TIMESTAMP NULL"),
+        ("cancelled_at", "TEXT", "TIMESTAMP NULL"),
+        ("cancellation_reason", "TEXT", "VARCHAR(255) NULL"),
+        ("data_origin", "TEXT NOT NULL DEFAULT 'PRODUCTION'", "VARCHAR(32) NOT NULL DEFAULT 'PRODUCTION'"),
+    ],
+    "crowd_observations": [
+        ("observation_date", "TEXT", "DATE NULL"),
+        ("active_counters_open", "INTEGER DEFAULT 2", "INT DEFAULT 2"),
+        ("seating_occupied_count", "INTEGER", "INT NULL"),
+        ("estimated_queue_wait_mins", "REAL", "REAL NULL"),
+        ("observation_source", "TEXT DEFAULT 'STAFF_MANUAL'", "VARCHAR(32) DEFAULT 'STAFF_MANUAL'"),
+        ("observer_pseudo_id", "TEXT", "VARCHAR(36) NULL"),
+        ("data_origin", "TEXT NOT NULL DEFAULT 'PRODUCTION'", "VARCHAR(32) NOT NULL DEFAULT 'PRODUCTION'"),
+    ],
+    "feedback": [
+        ("pseudo_user_id", "TEXT", "VARCHAR(36) NULL"),
+        ("food_id", "INTEGER", "INT NULL"),
+        ("is_verified_purchase", "INTEGER NOT NULL DEFAULT 0", "SMALLINT NOT NULL DEFAULT 0"),
+        ("signal_quality", "TEXT NOT NULL DEFAULT 'VALID'", "VARCHAR(20) NOT NULL DEFAULT 'VALID'"),
+        ("data_origin", "TEXT NOT NULL DEFAULT 'PRODUCTION'", "VARCHAR(32) NOT NULL DEFAULT 'PRODUCTION'"),
+    ],
+    "inventory_transactions": [
+        ("order_id", "INTEGER", "INT NULL"),
+        ("actor_user_id", "INTEGER", "INT NULL"),
+        ("unit", "TEXT", "VARCHAR(20) NULL"),
+        ("unit_cost", "REAL", "DECIMAL(10,2) NULL"),
+        ("stock_before", "REAL", "DECIMAL(10,2) NULL"),
+        ("stock_after", "REAL", "DECIMAL(10,2) NULL"),
+        ("expiry_batch_date", "TEXT", "DATE NULL"),
+    ],
+    "food_rescue_offers": [
+        ("source_type", "TEXT DEFAULT 'CANCELLED_PREP'", "VARCHAR(30) DEFAULT 'CANCELLED_PREP'"),
+        ("food_category_name", "TEXT", "VARCHAR(80) NULL"),
+        ("portion_weight_kg", "REAL DEFAULT 0.35", "DECIMAL(5,3) DEFAULT 0.350"),
+        ("expired_at", "TEXT", "TIMESTAMP NULL"),
+        ("data_origin", "TEXT NOT NULL DEFAULT 'PRODUCTION'", "VARCHAR(32) NOT NULL DEFAULT 'PRODUCTION'"),
+    ],
+}
+
+_PORTION_WEIGHT_BY_CAT = {
+    "Main Course": 0.40,
+    "Value Combos": 0.45,
+    "Breakfast": 0.25,
+    "Snacks & Quick Bites": 0.25,
+    "Beverages & Shakes": 0.25,
+    "Desserts & Bakery": 0.15,
+}
+
+
+def _apply_dataset_collection_migration(conn, backend):
+    """
+    Applies idempotent real-world dataset collection schema extensions, audit ledger tables,
+    pseudonymous user identifiers, and strictly non-destructive historical provenance tagging.
+    """
+    ph = "?" if backend == "sqlite" else "%s"
+    cur = conn.cursor()
+
+    cur.execute(f"SELECT 1 FROM schema_migrations WHERE version = {ph}", (_DATASET_MIGRATION_VERSION,))
+    already_backfilled = cur.fetchone() is not None
+
+    # 1. New audit ledger tables (food_rescue_claims, menu_stock_transactions)
+    if backend == "sqlite":
+        conn.executescript("""
+            CREATE TABLE IF NOT EXISTS food_rescue_claims (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                rescue_offer_id INTEGER NOT NULL,
+                claim_order_id INTEGER NOT NULL UNIQUE,
+                claimer_student_id INTEGER NOT NULL,
+                claimer_pseudo_id TEXT,
+                quantity_claimed INTEGER NOT NULL DEFAULT 1,
+                unit_rescue_price REAL NOT NULL,
+                total_paid REAL NOT NULL,
+                claim_status TEXT NOT NULL DEFAULT 'CLAIMED',
+                claimed_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                picked_up_at TEXT,
+                cancelled_at TEXT,
+                measured_waste_avoided_kg REAL DEFAULT 0.0,
+                data_origin TEXT NOT NULL DEFAULT 'PRODUCTION',
+                FOREIGN KEY (rescue_offer_id) REFERENCES food_rescue_offers(id) ON DELETE CASCADE,
+                FOREIGN KEY (claim_order_id) REFERENCES orders(id) ON DELETE CASCADE,
+                FOREIGN KEY (claimer_student_id) REFERENCES users(id)
+            );
+            CREATE TABLE IF NOT EXISTS menu_stock_transactions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                food_id INTEGER NOT NULL,
+                transaction_type TEXT NOT NULL,
+                qty_delta INTEGER NOT NULL,
+                stock_before INTEGER,
+                stock_after INTEGER,
+                order_id INTEGER,
+                actor_user_id INTEGER,
+                reference_key TEXT,
+                notes TEXT,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (food_id) REFERENCES food_items(id)
+            );
+        """)
+    elif backend == "postgres":
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS food_rescue_claims (
+                id SERIAL PRIMARY KEY,
+                rescue_offer_id INT NOT NULL,
+                claim_order_id INT NOT NULL UNIQUE,
+                claimer_student_id INT NOT NULL,
+                claimer_pseudo_id VARCHAR(36),
+                quantity_claimed INT NOT NULL DEFAULT 1,
+                unit_rescue_price DECIMAL(10,2) NOT NULL,
+                total_paid DECIMAL(10,2) NOT NULL,
+                claim_status VARCHAR(24) NOT NULL DEFAULT 'CLAIMED',
+                claimed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                picked_up_at TIMESTAMP NULL,
+                cancelled_at TIMESTAMP NULL,
+                measured_waste_avoided_kg DECIMAL(6,3) DEFAULT 0.000,
+                data_origin VARCHAR(32) NOT NULL DEFAULT 'PRODUCTION',
+                FOREIGN KEY (rescue_offer_id) REFERENCES food_rescue_offers(id) ON DELETE CASCADE,
+                FOREIGN KEY (claim_order_id) REFERENCES orders(id) ON DELETE CASCADE,
+                FOREIGN KEY (claimer_student_id) REFERENCES users(id)
+            );
+            CREATE TABLE IF NOT EXISTS menu_stock_transactions (
+                id SERIAL PRIMARY KEY,
+                food_id INT NOT NULL,
+                transaction_type VARCHAR(30) NOT NULL,
+                qty_delta INT NOT NULL,
+                stock_before INT NULL,
+                stock_after INT NULL,
+                order_id INT NULL,
+                actor_user_id INT NULL,
+                reference_key VARCHAR(120) NULL,
+                notes TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (food_id) REFERENCES food_items(id)
+            );
+        """)
+    else:
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS food_rescue_claims (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                rescue_offer_id INT NOT NULL,
+                claim_order_id INT NOT NULL UNIQUE,
+                claimer_student_id INT NOT NULL,
+                claimer_pseudo_id VARCHAR(36) NULL,
+                quantity_claimed INT NOT NULL DEFAULT 1,
+                unit_rescue_price DECIMAL(10,2) NOT NULL,
+                total_paid DECIMAL(10,2) NOT NULL,
+                claim_status VARCHAR(24) NOT NULL DEFAULT 'CLAIMED',
+                claimed_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                picked_up_at DATETIME NULL,
+                cancelled_at DATETIME NULL,
+                measured_waste_avoided_kg DECIMAL(6,3) DEFAULT 0.000,
+                data_origin VARCHAR(32) NOT NULL DEFAULT 'PRODUCTION'
+            )
+        """)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS menu_stock_transactions (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                food_id INT NOT NULL,
+                transaction_type VARCHAR(30) NOT NULL,
+                qty_delta INT NOT NULL,
+                stock_before INT NULL,
+                stock_after INT NULL,
+                order_id INT NULL,
+                actor_user_id INT NULL,
+                reference_key VARCHAR(120) NULL,
+                notes TEXT,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
+    # 2. Additive column alterations cleanly across all 3 engines
+    for tbl, col_specs in _DATASET_COLUMNS_SPEC.items():
+        if backend == "sqlite":
+            cur.execute(f"PRAGMA table_info({tbl})")
+            existing_cols = {row[1] for row in cur.fetchall()}
+            for col_name, sq_def, _ in col_specs:
+                if col_name not in existing_cols:
+                    cur.execute(f"ALTER TABLE {tbl} ADD COLUMN {col_name} {sq_def}")
+        elif backend == "postgres":
+            for col_name, _, pg_def in col_specs:
+                cur.execute(f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS {col_name} {pg_def}")
+        else:
+            for col_name, _, my_def in col_specs:
+                try:
+                    cur.execute(f"ALTER TABLE {tbl} ADD COLUMN {col_name} {my_def.replace('TIMESTAMP NULL', 'DATETIME NULL')}")
+                except Exception:
+                    pass
+
+    # 3. One-time non-destructive backfill of pseudonymous IDs, item snapshots & provenance
+    if not already_backfilled:
+        cur.execute("SELECT id FROM users WHERE pseudo_user_id IS NULL")
+        for (uid,) in cur.fetchall():
+            cur.execute(
+                f"UPDATE users SET pseudo_user_id = {ph} WHERE id = {ph} AND pseudo_user_id IS NULL",
+                (f"USR-{secrets.token_hex(8).upper()}", uid),
+            )
+
+        cur.execute("SELECT id FROM orders WHERE order_uuid IS NULL")
+        for (oid,) in cur.fetchall():
+            cur.execute(
+                f"UPDATE orders SET order_uuid = {ph} WHERE id = {ph} AND order_uuid IS NULL",
+                (str(uuid.uuid4()), oid),
+            )
+
+        cur.execute("SELECT id, pseudo_user_id FROM users WHERE pseudo_user_id IS NOT NULL")
+        pseudo_by_uid = {int(uid): puid for uid, puid in cur.fetchall()}
+
+        cur.execute("SELECT id, student_id FROM orders WHERE pseudo_user_id IS NULL")
+        for oid, sid in cur.fetchall():
+            puid = pseudo_by_uid.get(int(sid)) if sid is not None else None
+            if puid:
+                cur.execute(f"UPDATE orders SET pseudo_user_id = {ph} WHERE id = {ph}", (puid, oid))
+
+        for tbl_p in ("seat_bookings", "feedback"):
+            cur.execute(f"SELECT id, student_id FROM {tbl_p} WHERE pseudo_user_id IS NULL")
+            for rid, sid in cur.fetchall():
+                puid = pseudo_by_uid.get(int(sid)) if sid is not None else None
+                if puid:
+                    cur.execute(f"UPDATE {tbl_p} SET pseudo_user_id = {ph} WHERE id = {ph}", (puid, rid))
+
+        cur.execute("UPDATE orders SET scheduled_pickup_at = pickup_time WHERE scheduled_pickup_at IS NULL AND pickup_time IS NOT NULL")
+
+        cur.execute("""
+            SELECT f.id, f.name, f.category_id, COALESCE(c.name, 'Uncategorized')
+            FROM food_items f
+            LEFT JOIN food_categories c ON f.category_id = c.id
+        """)
+        food_meta = {int(r[0]): (r[1], int(r[2]), r[3]) for r in cur.fetchall()}
+        cur.execute("SELECT id, food_id FROM order_items WHERE food_name_snapshot IS NULL")
+        for oi_id, fid in cur.fetchall():
+            meta = food_meta.get(int(fid))
+            if meta:
+                cur.execute(
+                    f"UPDATE order_items SET food_name_snapshot = {ph}, category_id_snapshot = {ph}, category_name_snapshot = {ph} WHERE id = {ph}",
+                    (meta[0], meta[1], meta[2], oi_id),
+                )
+
+        # Tag legacy/synthetic records non-destructively (never overwriting rows inserted afterward)
+        if backend == "sqlite":
+            cur.execute("""
+                UPDATE orders
+                SET data_origin = 'SYNTHETIC', is_genuine_order = 0, dataset_eligible = 0
+                WHERE order_number GLOB 'ORD-[0-9][0-9][0-9][0-9]'
+            """)
+            cur.execute("""
+                UPDATE orders
+                SET data_origin = 'LEGACY_PRE_HARDENING', is_genuine_order = 0, dataset_eligible = 0
+                WHERE data_origin = 'PRODUCTION'
+            """)
+        else:
+            cur.execute("""
+                UPDATE orders
+                SET data_origin = 'LEGACY_PRE_HARDENING', is_genuine_order = 0, dataset_eligible = 0
+            """)
+
+        cur.execute("UPDATE seat_bookings SET data_origin = 'LEGACY_PRE_HARDENING'")
+        cur.execute("UPDATE feedback SET data_origin = 'LEGACY_PRE_HARDENING'")
+        cur.execute("UPDATE feedback SET is_verified_purchase = 1 WHERE order_id IN (SELECT id FROM orders WHERE order_status = 'COMPLETED')")
+
+        # Enrich food_rescue_offers category weights & preserve legacy provenance
+        cur.execute("SELECT id, food_id, offer_status, expires_at FROM food_rescue_offers")
+        for ro_id, fid, ost, exp_at in cur.fetchall():
+            meta = food_meta.get(int(fid))
+            cat_name = meta[2] if meta else "General"
+            wt_kg = _PORTION_WEIGHT_BY_CAT.get(cat_name, 0.35)
+            cur.execute(
+                f"UPDATE food_rescue_offers SET food_category_name = COALESCE(food_category_name, {ph}), portion_weight_kg = COALESCE(portion_weight_kg, {ph}), data_origin = 'LEGACY_PRE_HARDENING', expired_at = CASE WHEN {ph} = 'EXPIRED' AND expired_at IS NULL THEN {ph} ELSE expired_at END WHERE id = {ph}",
+                (cat_name, wt_kg, ost, exp_at, ro_id),
+            )
+
+        # Backfill food_rescue_claims cleanly for historical rescue orders
+        cur.execute("""
+            SELECT o.id, o.rescue_offer_id, o.student_id, o.pseudo_user_id, o.order_status, o.created_at, o.final_amount,
+                   COALESCE(oi.quantity, 1), COALESCE(oi.unit_price, o.final_amount), COALESCE(ro.portion_weight_kg, 0.35)
+            FROM orders o
+            LEFT JOIN order_items oi ON oi.order_id = o.id
+            LEFT JOIN food_rescue_offers ro ON o.rescue_offer_id = ro.id
+            WHERE COALESCE(o.is_rescue_order, 0) = 1 AND o.rescue_offer_id IS NOT NULL
+        """)
+        for oid, ro_id, sid, puid, ost, crt, famt, qty, upr, wt in cur.fetchall():
+            c_status = "CANCELLED" if ost == "CANCELLED" else ("PICKED_UP" if ost == "COMPLETED" else "CLAIMED")
+            avoided_kg = round(float(qty or 1) * float(wt or 0.35), 3) if c_status != "CANCELLED" else 0.0
+            try:
+                if backend == "postgres":
+                    cur.execute("SAVEPOINT sp_frc_bf")
+                cur.execute(
+                    f"""INSERT INTO food_rescue_claims
+                    (rescue_offer_id, claim_order_id, claimer_student_id, claimer_pseudo_id, quantity_claimed,
+                     unit_rescue_price, total_paid, claim_status, claimed_at, measured_waste_avoided_kg, data_origin)
+                    VALUES ({ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph}, 'LEGACY_PRE_HARDENING')""",
+                    (ro_id, oid, sid, puid or pseudo_by_uid.get(int(sid)), int(qty or 1), float(upr or 0), float(famt or 0), c_status, crt, avoided_kg),
+                )
+                if backend == "postgres":
+                    cur.execute("RELEASE SAVEPOINT sp_frc_bf")
+            except Exception:
+                if backend == "postgres":
+                    cur.execute("ROLLBACK TO SAVEPOINT sp_frc_bf")
+
+        mig_sql = (
+            f"INSERT OR IGNORE INTO schema_migrations (version, description) VALUES ({ph}, {ph})"
+            if backend == "sqlite"
+            else (
+                f"INSERT INTO schema_migrations (version, description) VALUES ({ph}, {ph}) ON CONFLICT (version) DO NOTHING"
+                if backend == "postgres"
+                else f"INSERT IGNORE INTO schema_migrations (version, description) VALUES ({ph}, {ph})"
+            )
+        )
+        cur.execute(
+            mig_sql,
+            (_DATASET_MIGRATION_VERSION, "Real-world dataset collection schema, pseudonymous IDs, provenance & audit ledgers"),
+        )
+
+    # 4. Indexes & scoped unique constraints (created after provenance backfill)
+    idx_statements = [
+        "CREATE INDEX IF NOT EXISTS idx_orders_genuine_status ON orders(is_genuine_order, order_status, payment_status)",
+        "CREATE INDEX IF NOT EXISTS idx_orders_origin ON orders(data_origin)",
+        "CREATE INDEX IF NOT EXISTS idx_feedback_food ON feedback(food_id)",
+        "CREATE INDEX IF NOT EXISTS idx_rescue_claims_offer ON food_rescue_claims(rescue_offer_id)",
+        "CREATE INDEX IF NOT EXISTS idx_menu_stock_food ON menu_stock_transactions(food_id)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_uuid ON orders(order_uuid) WHERE order_uuid IS NOT NULL",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_pseudo_id ON users(pseudo_user_id) WHERE pseudo_user_id IS NOT NULL",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_idempotency ON payments(idempotency_key) WHERE idempotency_key IS NOT NULL",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_rescue_genuine_unique ON orders(student_id, rescue_offer_id) WHERE is_genuine_order = 1 AND is_rescue_order = 1 AND rescue_offer_id IS NOT NULL AND order_status != 'CANCELLED'",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_rescue_claims_genuine_unique ON food_rescue_claims(claimer_student_id, rescue_offer_id) WHERE claim_status != 'CANCELLED' AND data_origin = 'PRODUCTION'",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_menu_stock_ref ON menu_stock_transactions(food_id, reference_key) WHERE reference_key IS NOT NULL",
+    ]
+    if backend in ("sqlite", "postgres"):
+        for i, stmt in enumerate(idx_statements):
+            try:
+                if backend == "postgres":
+                    cur.execute(f"SAVEPOINT sp_ds_idx_{i}")
+                cur.execute(stmt)
+                if backend == "postgres":
+                    cur.execute(f"RELEASE SAVEPOINT sp_ds_idx_{i}")
+            except Exception as idx_err:
+                if backend == "postgres":
+                    cur.execute(f"ROLLBACK TO SAVEPOINT sp_ds_idx_{i}")
+                logger.warning("dataset_index_warn", extra={"event": "dataset_index_warn", "extra_data": {"error": str(idx_err)}})
+
+    if backend != "sqlite":
+        cur.close()
+
+
+def ensure_user_pseudo_id(student_id: int) -> str:
+    """Returns or atomically assigns an irreversible pseudonymous research ID for a user."""
+    row = query_db("SELECT pseudo_user_id FROM users WHERE id = %s", (int(student_id),), one=True)
+    if row and row.get("pseudo_user_id"):
+        return str(row["pseudo_user_id"])
+    new_pid = f"USR-{secrets.token_hex(8).upper()}"
+    execute_db(
+        "UPDATE users SET pseudo_user_id = COALESCE(pseudo_user_id, %s) WHERE id = %s",
+        (new_pid, int(student_id)),
+    )
+    refreshed = query_db("SELECT pseudo_user_id FROM users WHERE id = %s", (int(student_id),), one=True)
+    return str((refreshed or {}).get("pseudo_user_id") or new_pid)
+
 
 def _seed_smart_reference_data(conn, backend):
     """Seeds calendar events and recipe ingredient mappings once if empty."""
@@ -625,6 +1027,7 @@ def _migrate_database_schema(conn, backend, cache_key=None):
                 "INSERT OR IGNORE INTO schema_migrations (version, description) VALUES (?, ?)",
                 ("2026_12_security_reliability_perf", "Added idempotency_key, performance indexes, concurrency unique constraints"),
             )
+            _apply_dataset_collection_migration(conn, backend)
             conn.commit()
             _seed_smart_reference_data(conn, backend)
         elif backend == 'postgres':
@@ -758,7 +1161,6 @@ def _migrate_database_schema(conn, backend, cache_key=None):
                 CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_idempotency_pg ON orders(idempotency_key) WHERE idempotency_key IS NOT NULL;
             """)
             for idx_i, uniq_sql in enumerate([
-                "CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_rescue_unique_pg ON orders(student_id, rescue_offer_id) WHERE is_rescue_order = 1 AND rescue_offer_id IS NOT NULL AND order_status != 'CANCELLED'",
                 "CREATE UNIQUE INDEX IF NOT EXISTS idx_seat_unique_slot_pg ON seat_bookings(table_id, booking_date, time_slot) WHERE status = 'CONFIRMED'",
                 "CREATE UNIQUE INDEX IF NOT EXISTS idx_seat_unique_student_slot_pg ON seat_bookings(student_id, booking_date, time_slot) WHERE status = 'CONFIRMED'",
             ]):
@@ -775,6 +1177,7 @@ def _migrate_database_schema(conn, backend, cache_key=None):
                 ("2026_12_security_reliability_perf", "Added idempotency_key, performance indexes, concurrency unique constraints"),
             )
             cur.close()
+            _apply_dataset_collection_migration(conn, backend)
             conn.commit()
             _seed_smart_reference_data(conn, backend)
         elif backend == 'mysql':
@@ -801,6 +1204,7 @@ def _migrate_database_schema(conn, backend, cache_key=None):
                 ("2026_12_security_reliability_perf", "MySQL migration compatibility sync"),
             )
             cur.close()
+            _apply_dataset_collection_migration(conn, backend)
             conn.commit()
         with _MIGRATE_LOCK:
             _MIGRATED_TARGETS.add(key)
